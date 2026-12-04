@@ -1,0 +1,1234 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Attendance Cross-Checker — Google Calendar Verification</title>
+
+  <!-- Inter Font -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+
+  <!-- Tailwind CSS via CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
+          },
+          colors: {
+            navy: {
+              900: '#0F2537',
+              800: '#16344D',
+              700: '#1E4668',
+            }
+          }
+        }
+      }
+    };
+  </script>
+
+  <!-- Lucide Icons via CDN -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+
+  <!-- SheetJS (XLSX) via CDN -->
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
+
+  <!-- Google Identity Services (OAuth 2.0) via CDN -->
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
+</head>
+<body class="bg-slate-50 text-slate-800 font-sans antialiased min-h-screen flex flex-col">
+
+  <!-- Toast Notification Container (Replaces alert/confirm) -->
+  <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none px-4 sm:px-0"></div>
+
+  <!-- Top Navigation Bar -->
+  <header class="bg-navy-900 text-white border-b border-navy-800 sticky top-0 z-30 shadow-sm">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
+      <!-- Brand -->
+      <div class="flex items-center gap-3 min-w-0">
+        <div class="w-9 h-9 rounded-lg bg-white/10 border border-white/15 flex items-center justify-center shrink-0">
+          <i data-lucide="calendar-check-2" class="w-5 h-5 text-emerald-400"></i>
+        </div>
+        <div class="truncate">
+          <h1 class="text-base sm:text-lg font-semibold tracking-tight leading-tight truncate">Attendance Cross-Checker</h1>
+          <p class="text-xs text-slate-300 hidden sm:block">Individual Google Calendar Verification (Scenario B)</p>
+        </div>
+      </div>
+
+      <!-- Mode Switcher Pill -->
+      <div class="flex items-center bg-navy-800 p-1 rounded-full border border-white/10 shrink-0" role="group" aria-label="Application Mode">
+        <button id="btn-mode-demo" type="button" onclick="setAppMode('demo')"
+          class="px-3 sm:px-4 py-1.5 rounded-full text-xs sm:text-sm font-medium transition-all flex items-center gap-1.5 bg-white text-navy-900 shadow-sm">
+          <i data-lucide="flask-conical" class="w-3.5 h-3.5"></i>
+          <span>Demo Mode</span>
+        </button>
+        <button id="btn-mode-live" type="button" onclick="setAppMode('live')"
+          class="px-3 sm:px-4 py-1.5 rounded-full text-xs sm:text-sm font-medium transition-all flex items-center gap-1.5 text-slate-300 hover:text-white">
+          <i data-lucide="cloud" class="w-3.5 h-3.5"></i>
+          <span>Live Google API</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Demo Mode Banner -->
+  <div id="demo-banner" class="bg-amber-50 border-b border-amber-200 text-amber-900">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-2.5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 text-sm">
+      <div class="flex items-center gap-2">
+        <i data-lucide="info" class="w-4 h-4 text-amber-600 shrink-0"></i>
+        <span><strong>Demo Mode Active:</strong> Calendar lookups are simulated with realistic institutional outcomes. No Google sign-in required.</span>
+      </div>
+      <button type="button" onclick="setAppMode('live')" class="text-xs font-semibold text-navy-900 bg-white hover:bg-amber-100 border border-amber-300 px-3 py-1.5 rounded-lg transition-colors shrink-0">
+        Switch to Live Google API &rarr;
+      </button>
+    </div>
+  </div>
+
+  <!-- Main Content -->
+  <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 space-y-6">
+
+    <!-- Live Mode Configuration Panel -->
+    <section id="live-config-panel" class="hidden bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+      <div class="px-5 py-4 border-b border-slate-100 bg-slate-50/70 flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-center gap-2.5">
+          <div class="w-7 h-7 rounded-lg bg-navy-900 text-white flex items-center justify-center text-xs font-bold">
+            <i data-lucide="key-round" class="w-4 h-4"></i>
+          </div>
+          <div>
+            <h2 class="text-sm sm:text-base font-semibold text-navy-900">Google Calendar API Configuration</h2>
+            <p class="text-xs text-slate-500">Authenticate with your institutional Google Workspace account</p>
+          </div>
+        </div>
+        <div id="auth-status-badge" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-slate-100 text-slate-600 border border-slate-200">
+          <span class="w-2 h-2 rounded-full bg-slate-400"></span>
+          <span>Not Connected</span>
+        </div>
+      </div>
+
+      <div class="p-5 space-y-5">
+        <!-- Client ID & Sign In Row -->
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-end">
+          <div class="lg:col-span-7">
+            <label for="google-client-id" class="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1.5">
+              Google Cloud OAuth 2.0 Client ID
+            </label>
+            <input id="google-client-id" type="text" placeholder="1234567890-abcdefg.apps.googleusercontent.com"
+              class="w-full px-3.5 py-2.5 text-sm rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-navy-900/20 focus:border-navy-900 transition-colors" />
+          </div>
+          <div class="lg:col-span-5 flex flex-wrap items-center gap-2.5">
+            <button id="btn-google-signin" type="button" onclick="handleGoogleSignIn()"
+              class="flex-1 sm:flex-none inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-navy-900 hover:bg-navy-800 text-white text-sm font-medium transition-colors shadow-sm">
+              <i data-lucide="log-in" class="w-4 h-4"></i>
+              <span>Sign in with Google</span>
+            </button>
+            <button id="btn-google-signout" type="button" onclick="handleGoogleSignOut()"
+              class="hidden inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-lg bg-white hover:bg-rose-50 text-rose-700 border border-rose-200 text-sm font-medium transition-colors">
+              <i data-lucide="log-out" class="w-4 h-4"></i>
+              <span>Disconnect</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Collapsible Setup Guide -->
+        <div class="border border-slate-200 rounded-lg overflow-hidden">
+          <button type="button" onclick="toggleSetupGuide()"
+            class="w-full px-4 py-3 bg-slate-50 hover:bg-slate-100/80 flex items-center justify-between text-left transition-colors">
+            <span class="text-xs sm:text-sm font-medium text-navy-900 flex items-center gap-2">
+              <i data-lucide="book-open" class="w-4 h-4 text-slate-500"></i>
+              How to get a Google Cloud OAuth 2.0 Client ID (Setup Guide)
+            </span>
+            <i id="setup-guide-chevron" data-lucide="chevron-down" class="w-4 h-4 text-slate-500 transition-transform"></i>
+          </button>
+          <div id="setup-guide-content" class="hidden px-4 py-4 bg-white border-t border-slate-200 text-xs sm:text-sm text-slate-600 space-y-3">
+            <ol class="list-decimal list-inside space-y-2">
+              <li>Open the <a href="https://console.cloud.google.com/" target="_blank" rel="noopener noreferrer" class="text-navy-700 underline font-medium">Google Cloud Console</a> and create or select a project.</li>
+              <li>Go to <strong>APIs &amp; Services &rarr; Library</strong>, search for <strong>Google Calendar API</strong>, and click <strong>Enable</strong>.</li>
+              <li>Go to <strong>APIs &amp; Services &rarr; OAuth consent screen</strong>, choose <strong>Internal</strong> (for Google Workspace organizations) or <strong>External</strong>, and add the scope <code class="px-1.5 py-0.5 bg-slate-100 rounded text-xs">https://www.googleapis.com/auth/calendar.readonly</code>.</li>
+              <li>Go to <strong>APIs &amp; Services &rarr; Credentials &rarr; Create Credentials &rarr; OAuth client ID</strong>, select <strong>Web application</strong>.</li>
+              <li>Under <strong>Authorized JavaScript origins</strong>, add your current origin below:</li>
+            </ol>
+            <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 pt-1">
+              <code id="current-origin-display" class="flex-1 px-3 py-2 bg-slate-100 border border-slate-200 rounded-lg text-xs font-mono text-navy-900 break-all"></code>
+              <button type="button" onclick="copyCurrentOrigin()"
+                class="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-white hover:bg-slate-50 border border-slate-300 text-xs font-medium text-slate-700 transition-colors shrink-0">
+                <i data-lucide="copy" class="w-3.5 h-3.5"></i>
+                <span>Copy Origin</span>
+              </button>
+            </div>
+            <p class="text-xs text-slate-500">Note: If you opened this file directly via <code>file://</code>, serve it on a local server (e.g., <code>http://localhost:8000</code>) because Google OAuth requires an HTTP/HTTPS origin.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Step 1: Upload & Column Mapping Card -->
+    <section class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+      <div class="px-5 py-4 border-b border-slate-100 bg-slate-50/70 flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-center gap-2.5">
+          <span class="w-7 h-7 rounded-lg bg-navy-900 text-white flex items-center justify-center text-xs font-bold">1</span>
+          <div>
+            <h2 class="text-sm sm:text-base font-semibold text-navy-900">Upload Attendance Sheet &amp; Map Columns</h2>
+            <p class="text-xs text-slate-500">Upload an Excel (.xlsx, .xls) or CSV file containing student emails and missed class slots</p>
+          </div>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <button type="button" onclick="downloadSampleExcel()"
+            class="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 text-xs font-medium transition-colors">
+            <i data-lucide="file-spreadsheet" class="w-3.5 h-3.5 text-emerald-600"></i>
+            <span>Download Sample Excel (.xlsx)</span>
+          </button>
+          <button type="button" onclick="loadSampleData()"
+            class="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-navy-900/5 hover:bg-navy-900/10 text-navy-900 border border-navy-900/15 text-xs font-semibold transition-colors">
+            <i data-lucide="sparkles" class="w-3.5 h-3.5"></i>
+            <span>Load Sample Data</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="p-5 space-y-5">
+        <!-- Drag and Drop Upload Zone -->
+        <div id="drop-zone"
+          class="relative border-2 border-dashed border-slate-300 hover:border-navy-700 hover:bg-slate-50/80 rounded-xl p-6 sm:p-8 text-center transition-all cursor-pointer">
+          <input id="file-input" type="file" accept=".xlsx,.xls,.csv" class="hidden" />
+          <div class="flex flex-col items-center justify-center gap-2">
+            <div class="w-12 h-12 rounded-full bg-slate-100 flex items-center justify-center text-navy-900">
+              <i data-lucide="upload-cloud" class="w-6 h-6"></i>
+            </div>
+            <p class="text-sm font-medium text-navy-900">
+              Drag &amp; drop your Excel or CSV file here, or <span class="underline text-navy-700">browse files</span>
+            </p>
+            <p class="text-xs text-slate-500">Supports .xlsx, .xls, and .csv &bull; Processed 100% locally in your browser</p>
+          </div>
+        </div>
+
+        <!-- Loaded File Info + Column Mapper -->
+        <div id="mapping-section" class="hidden space-y-4 pt-2 border-t border-slate-100">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2 text-sm">
+              <i data-lucide="file-check-2" class="w-4 h-4 text-emerald-600"></i>
+              <span id="loaded-file-name" class="font-semibold text-navy-900">sample_attendance.xlsx</span>
+              <span id="loaded-row-count" class="px-2 py-0.5 rounded-full text-xs font-medium bg-slate-100 text-slate-600">8 rows</span>
+            </div>
+            <button type="button" onclick="clearLoadedData()" class="text-xs text-slate-500 hover:text-rose-600 font-medium inline-flex items-center gap-1 transition-colors">
+              <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+              <span>Clear File</span>
+            </button>
+          </div>
+
+          <!-- 4 Column Dropdowns -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 bg-slate-50 p-4 rounded-xl border border-slate-200/80">
+            <div>
+              <label for="map-email" class="block text-xs font-semibold text-slate-700 mb-1.5">Student Email Column</label>
+              <select id="map-email" class="w-full px-3 py-2 text-sm bg-white rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-navy-900/20 focus:border-navy-900"></select>
+            </div>
+            <div>
+              <label for="map-date" class="block text-xs font-semibold text-slate-700 mb-1.5">Date Column</label>
+              <select id="map-date" class="w-full px-3 py-2 text-sm bg-white rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-navy-900/20 focus:border-navy-900"></select>
+            </div>
+            <div>
+              <label for="map-start" class="block text-xs font-semibold text-slate-700 mb-1.5">Start Time Column</label>
+              <select id="map-start" class="w-full px-3 py-2 text-sm bg-white rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-navy-900/20 focus:border-navy-900"></select>
+            </div>
+            <div>
+              <label for="map-end" class="block text-xs font-semibold text-slate-700 mb-1.5">End Time Column</label>
+              <select id="map-end" class="w-full px-3 py-2 text-sm bg-white rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-navy-900/20 focus:border-navy-900"></select>
+            </div>
+          </div>
+
+          <!-- Filter & Timezone Options -->
+          <div class="flex flex-col md:flex-row md:items-center justify-between gap-4 pt-1">
+            <div class="flex flex-wrap items-center gap-5">
+              <label class="inline-flex items-center gap-2 text-xs sm:text-sm text-slate-700 cursor-pointer select-none">
+                <input id="opt-ignore-allday" type="checkbox" checked class="w-4 h-4 rounded border-slate-300 text-navy-900 focus:ring-navy-900" />
+                <span>Ignore all-day events</span>
+              </label>
+              <label class="inline-flex items-center gap-2 text-xs sm:text-sm text-slate-700 cursor-pointer select-none">
+                <input id="opt-ignore-declined" type="checkbox" checked class="w-4 h-4 rounded border-slate-300 text-navy-900 focus:ring-navy-900" />
+                <span>Ignore declined events</span>
+              </label>
+            </div>
+            <div class="flex items-center gap-2">
+              <label for="opt-timezone" class="text-xs font-medium text-slate-500 shrink-0 flex items-center gap-1">
+                <i data-lucide="globe" class="w-3.5 h-3.5"></i> Timezone:
+              </label>
+              <select id="opt-timezone" class="px-2.5 py-1.5 text-xs bg-white rounded-lg border border-slate-300 text-slate-700 focus:outline-none focus:border-navy-900"></select>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Step 2: Run Check & Progress Card -->
+    <section id="run-section" class="hidden bg-white rounded-xl border border-slate-200 shadow-sm p-5 space-y-4">
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div class="flex items-center gap-2.5">
+          <span class="w-7 h-7 rounded-lg bg-navy-900 text-white flex items-center justify-center text-xs font-bold">2</span>
+          <div>
+            <h2 class="text-sm sm:text-base font-semibold text-navy-900">Run Calendar Verification</h2>
+            <p id="run-subtitle" class="text-xs text-slate-500">Ready to cross-check loaded records against Google Calendar</p>
+          </div>
+        </div>
+        <div class="flex items-center gap-2.5">
+          <button id="btn-run-check" type="button" onclick="runAttendanceCheck()"
+            class="flex-1 sm:flex-none inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-lg bg-navy-900 hover:bg-navy-800 disabled:opacity-50 disabled:cursor-not-allowed text-white text-sm font-medium transition-colors shadow-sm">
+            <i data-lucide="play" class="w-4 h-4"></i>
+            <span>Run Attendance Check</span>
+          </button>
+          <button id="btn-stop-check" type="button" onclick="stopAttendanceCheck()"
+            class="hidden inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-sm font-medium transition-colors shadow-sm">
+            <i data-lucide="square" class="w-4 h-4"></i>
+            <span>Stop</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Progress Bar -->
+      <div id="progress-wrapper" class="hidden space-y-1.5 pt-2">
+        <div class="flex items-center justify-between text-xs font-medium">
+          <span id="progress-text" class="text-navy-900">Checking 0 of 0...</span>
+          <span id="progress-percent" class="text-slate-500">0%</span>
+        </div>
+        <div class="w-full h-2.5 bg-slate-100 rounded-full overflow-hidden border border-slate-200/60">
+          <div id="progress-bar" class="h-full bg-navy-900 rounded-full transition-all duration-200" style="width: 0%"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Step 3: Results Dashboard & Export -->
+    <section id="results-section" class="hidden space-y-5">
+      <!-- 5 KPI Summary Cards -->
+      <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 sm:gap-4">
+        <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
+          <p class="text-xs font-medium text-slate-500 uppercase tracking-wider">Total Records</p>
+          <p id="kpi-total" class="text-2xl font-bold text-navy-900 mt-1">0</p>
+        </div>
+        <div class="bg-white rounded-xl border border-emerald-200 p-4 shadow-sm">
+          <p class="text-xs font-medium text-emerald-700 uppercase tracking-wider">Match Found</p>
+          <p id="kpi-match" class="text-2xl font-bold text-emerald-700 mt-1">0</p>
+        </div>
+        <div class="bg-white rounded-xl border border-amber-200 p-4 shadow-sm">
+          <p class="text-xs font-medium text-amber-700 uppercase tracking-wider">Busy (Private)</p>
+          <p id="kpi-busy" class="text-2xl font-bold text-amber-700 mt-1">0</p>
+        </div>
+        <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
+          <p class="text-xs font-medium text-slate-600 uppercase tracking-wider">No Event</p>
+          <p id="kpi-none" class="text-2xl font-bold text-slate-700 mt-1">0</p>
+        </div>
+        <div class="bg-white rounded-xl border border-rose-200 p-4 shadow-sm col-span-2 sm:col-span-1">
+          <p class="text-xs font-medium text-rose-700 uppercase tracking-wider">Access Denied / Err</p>
+          <p id="kpi-error" class="text-2xl font-bold text-rose-700 mt-1">0</p>
+        </div>
+      </div>
+
+      <!-- Results Table Card -->
+      <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+        <!-- Toolbar: Filter Tabs, Search, Export -->
+        <div class="p-4 sm:p-5 border-b border-slate-200 space-y-4">
+          <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+            <div class="flex items-center gap-2.5">
+              <span class="w-7 h-7 rounded-lg bg-navy-900 text-white flex items-center justify-center text-xs font-bold">3</span>
+              <h2 class="text-sm sm:text-base font-semibold text-navy-900">Verification Results</h2>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              <button type="button" onclick="exportResults('xlsx')"
+                class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition-colors shadow-sm">
+                <i data-lucide="download" class="w-3.5 h-3.5"></i>
+                <span>Export Excel (.xlsx)</span>
+              </button>
+              <button type="button" onclick="exportResults('csv')"
+                class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 text-xs font-semibold transition-colors">
+                <i data-lucide="file-text" class="w-3.5 h-3.5"></i>
+                <span>Export CSV (.csv)</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="flex flex-col md:flex-row md:items-center justify-between gap-3">
+            <!-- Filter Tabs -->
+            <div id="filter-tabs" class="flex flex-wrap items-center gap-1.5">
+              <button type="button" data-filter="ALL" onclick="setFilter('ALL')"
+                class="filter-tab px-3 py-1.5 rounded-lg text-xs font-semibold bg-navy-900 text-white transition-colors">All</button>
+              <button type="button" data-filter="MATCH" onclick="setFilter('MATCH')"
+                class="filter-tab px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-100 text-slate-600 hover:bg-slate-200 transition-colors">Match Found</button>
+              <button type="button" data-filter="BUSY" onclick="setFilter('BUSY')"
+                class="filter-tab px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-100 text-slate-600 hover:bg-slate-200 transition-colors">Busy (Private)</button>
+              <button type="button" data-filter="NONE" onclick="setFilter('NONE')"
+                class="filter-tab px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-100 text-slate-600 hover:bg-slate-200 transition-colors">No Event</button>
+              <button type="button" data-filter="ERROR" onclick="setFilter('ERROR')"
+                class="filter-tab px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-100 text-slate-600 hover:bg-slate-200 transition-colors">Access Denied</button>
+            </div>
+
+            <!-- Search Input -->
+            <div class="relative w-full md:w-72">
+              <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+              <input id="search-input" type="text" placeholder="Search email or event title..." oninput="renderResultsTable()"
+                class="w-full pl-9 pr-3 py-1.5 text-sm rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-navy-900/20 focus:border-navy-900" />
+            </div>
+          </div>
+        </div>
+
+        <!-- Responsive Table -->
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse">
+            <thead>
+              <tr class="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-500 uppercase tracking-wider">
+                <th class="py-3 px-4">Student Email</th>
+                <th class="py-3 px-4 whitespace-nowrap">Missed Slot</th>
+                <th class="py-3 px-4 whitespace-nowrap">Status</th>
+                <th class="py-3 px-4">Event Details (Title / Organizer / RSVP)</th>
+              </tr>
+            </thead>
+            <tbody id="results-tbody" class="divide-y divide-slate-100 text-sm">
+              <!-- Populated dynamically -->
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Footer -->
+  <footer class="border-t border-slate-200 bg-white mt-auto">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-500">
+      <span>Attendance Cross-Checker &bull; Client-Side Calendar Verification Tool</span>
+      <span>Your files and OAuth tokens never leave your browser.</span>
+    </div>
+  </footer>
+
+  <script>
+    // =========================================================================
+    // Application State
+    // =========================================================================
+    const state = {
+      mode: 'demo', // 'demo' | 'live'
+      accessToken: null,
+      tokenClient: null,
+      rawRows: [],       // Original objects from SheetJS
+      headers: [],       // Column headers from uploaded file
+      fileName: '',
+      results: [],       // Enriched results array
+      activeFilter: 'ALL',
+      isRunning: false,
+      isCancelled: false,
+    };
+
+    const CLIENT_ID_STORAGE_KEY = 'attendance_checker_google_client_id';
+
+    // =========================================================================
+    // Initialization
+    // =========================================================================
+    document.addEventListener('DOMContentLoaded', () => {
+      lucide.createIcons();
+      initTimezoneSelector();
+      initClientIdField();
+      initDropZone();
+      document.getElementById('current-origin-display').textContent = window.location.origin || 'http://localhost:8000';
+    });
+
+    function initTimezoneSelector() {
+      const tzSelect = document.getElementById('opt-timezone');
+      const localTz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+      const commonTzs = [
+        localTz,
+        'Asia/Kolkata',
+        'UTC',
+        'America/New_York',
+        'America/Chicago',
+        'America/Los_Angeles',
+        'Europe/London',
+        'Europe/Berlin',
+        'Asia/Singapore',
+        'Australia/Sydney'
+      ];
+      const uniqueTzs = [...new Set(commonTzs)];
+      tzSelect.innerHTML = uniqueTzs
+        .map(tz => `<option value="${tz}" ${tz === localTz ? 'selected' : ''}>${tz}${tz === localTz ? ' (Local)' : ''}</option>`)
+        .join('');
+    }
+
+    function initClientIdField() {
+      const input = document.getElementById('google-client-id');
+      const saved = localStorage.getItem(CLIENT_ID_STORAGE_KEY);
+      if (saved) input.value = saved;
+      input.addEventListener('input', (e) => {
+        localStorage.setItem(CLIENT_ID_STORAGE_KEY, e.target.value.trim());
+      });
+    }
+
+    function initDropZone() {
+      const dropZone = document.getElementById('drop-zone');
+      const fileInput = document.getElementById('file-input');
+
+      dropZone.addEventListener('click', () => fileInput.click());
+
+      dropZone.addEventListener('dragover', (e) => {
+        e.preventDefault();
+        dropZone.classList.add('border-navy-900', 'bg-slate-100/70');
+      });
+
+      dropZone.addEventListener('dragleave', () => {
+        dropZone.classList.remove('border-navy-900', 'bg-slate-100/70');
+      });
+
+      dropZone.addEventListener('drop', (e) => {
+        e.preventDefault();
+        dropZone.classList.remove('border-navy-900', 'bg-slate-100/70');
+        if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+          handleFileUpload(e.dataTransfer.files[0]);
+        }
+      });
+
+      fileInput.addEventListener('change', (e) => {
+        if (e.target.files && e.target.files.length > 0) {
+          handleFileUpload(e.target.files[0]);
+          e.target.value = '';
+        }
+      });
+    }
+
+    // =========================================================================
+    // Toast Notification Utility (No alert/confirm)
+    // =========================================================================
+    function showToast(message, type = 'info') {
+      const container = document.getElementById('toast-container');
+      const colors = {
+        info: 'bg-navy-900 text-white border-navy-800',
+        success: 'bg-emerald-700 text-white border-emerald-800',
+        warning: 'bg-amber-600 text-white border-amber-700',
+        error: 'bg-rose-700 text-white border-rose-800'
+      };
+      const icons = {
+        info: 'info',
+        success: 'check-circle-2',
+        warning: 'alert-triangle',
+        error: 'x-circle'
+      };
+
+      const toast = document.createElement('div');
+      toast.className = `pointer-events-auto flex items-center gap-2.5 px-4 py-3 rounded-xl border shadow-lg text-sm font-medium transition-all duration-300 translate-y-2 opacity-0 ${colors[type] || colors.info}`;
+      toast.innerHTML = `<i data-lucide="${icons[type] || 'info'}" class="w-4 h-4 shrink-0"></i><span>${escapeHtml(message)}</span>`;
+      container.appendChild(toast);
+      lucide.createIcons({ nodes: [toast] });
+
+      requestAnimationFrame(() => {
+        toast.classList.remove('translate-y-2', 'opacity-0');
+      });
+
+      setTimeout(() => {
+        toast.classList.add('translate-y-2', 'opacity-0');
+        setTimeout(() => toast.remove(), 300);
+      }, 3800);
+    }
+
+    // =========================================================================
+    // Mode Switching & Setup Guide
+    // =========================================================================
+    function setAppMode(mode) {
+      state.mode = mode;
+      const btnDemo = document.getElementById('btn-mode-demo');
+      const btnLive = document.getElementById('btn-mode-live');
+      const demoBanner = document.getElementById('demo-banner');
+      const livePanel = document.getElementById('live-config-panel');
+
+      if (mode === 'demo') {
+        btnDemo.className = 'px-3 sm:px-4 py-1.5 rounded-full text-xs sm:text-sm font-medium transition-all flex items-center gap-1.5 bg-white text-navy-900 shadow-sm';
+        btnLive.className = 'px-3 sm:px-4 py-1.5 rounded-full text-xs sm:text-sm font-medium transition-all flex items-center gap-1.5 text-slate-300 hover:text-white';
+        demoBanner.classList.remove('hidden');
+        livePanel.classList.add('hidden');
+      } else {
+        btnLive.className = 'px-3 sm:px-4 py-1.5 rounded-full text-xs sm:text-sm font-medium transition-all flex items-center gap-1.5 bg-white text-navy-900 shadow-sm';
+        btnDemo.className = 'px-3 sm:px-4 py-1.5 rounded-full text-xs sm:text-sm font-medium transition-all flex items-center gap-1.5 text-slate-300 hover:text-white';
+        demoBanner.classList.add('hidden');
+        livePanel.classList.remove('hidden');
+      }
+      lucide.createIcons();
+    }
+
+    function toggleSetupGuide() {
+      const content = document.getElementById('setup-guide-content');
+      const chevron = document.getElementById('setup-guide-chevron');
+      content.classList.toggle('hidden');
+      chevron.classList.toggle('rotate-180');
+    }
+
+    function copyCurrentOrigin() {
+      const text = window.location.origin || 'http://localhost:8000';
+      const textarea = document.createElement('textarea');
+      textarea.value = text;
+      textarea.style.position = 'fixed';
+      textarea.style.opacity = '0';
+      document.body.appendChild(textarea);
+      textarea.select();
+      try {
+        document.execCommand('copy');
+        showToast('Origin copied to clipboard!', 'success');
+      } catch (err) {
+        showToast('Could not copy automatically. Please copy manually.', 'warning');
+      }
+      document.body.removeChild(textarea);
+    }
+
+    // =========================================================================
+    // Google OAuth 2.0 (Google Identity Services)
+    // =========================================================================
+    function handleGoogleSignIn() {
+      const clientId = document.getElementById('google-client-id').value.trim();
+      if (!clientId) {
+        showToast('Please enter your Google Cloud OAuth 2.0 Client ID first.', 'warning');
+        return;
+      }
+      if (typeof google === 'undefined' || !google.accounts || !google.accounts.oauth2) {
+        showToast('Google Identity Services script is still loading. Please try again in a moment.', 'error');
+        return;
+      }
+
+      try {
+        state.tokenClient = google.accounts.oauth2.initTokenClient({
+          client_id: clientId,
+          scope: 'https://www.googleapis.com/auth/calendar.readonly',
+          callback: (tokenResponse) => {
+            if (tokenResponse && tokenResponse.access_token) {
+              state.accessToken = tokenResponse.access_token;
+              updateAuthUI(true);
+              showToast('Connected to Google Calendar API!', 'success');
+            } else {
+              showToast('Authentication failed or was cancelled.', 'error');
+            }
+          },
+          error_callback: (err) => {
+            showToast(`Google Sign-In error: ${err.type || 'Popup closed'}`, 'error');
+          }
+        });
+        state.tokenClient.requestAccessToken({ prompt: 'consent' });
+      } catch (err) {
+        showToast(`OAuth initialization error: ${err.message}`, 'error');
+      }
+    }
+
+    function handleGoogleSignOut() {
+      if (state.accessToken && typeof google !== 'undefined' && google.accounts && google.accounts.oauth2) {
+        google.accounts.oauth2.revoke(state.accessToken, () => {});
+      }
+      state.accessToken = null;
+      updateAuthUI(false);
+      showToast('Disconnected from Google Calendar.', 'info');
+    }
+
+    function updateAuthUI(isConnected) {
+      const badge = document.getElementById('auth-status-badge');
+      const btnSignOut = document.getElementById('btn-google-signout');
+      const btnSignIn = document.getElementById('btn-google-signin');
+
+      if (isConnected) {
+        badge.className = 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200';
+        badge.innerHTML = '<span class="w-2 h-2 rounded-full bg-emerald-500"></span><span>Connected to Google</span>';
+        btnSignOut.classList.remove('hidden');
+        btnSignIn.innerHTML = '<i data-lucide="refresh-cw" class="w-4 h-4"></i><span>Re-authenticate</span>';
+      } else {
+        badge.className = 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-slate-100 text-slate-600 border border-slate-200';
+        badge.innerHTML = '<span class="w-2 h-2 rounded-full bg-slate-400"></span><span>Not Connected</span>';
+        btnSignOut.classList.add('hidden');
+        btnSignIn.innerHTML = '<i data-lucide="log-in" class="w-4 h-4"></i><span>Sign in with Google</span>';
+      }
+      lucide.createIcons();
+    }
+
+    // =========================================================================
+    // File Upload, Sample Data & Column Mapping
+    // =========================================================================
+    function getSampleDataset() {
+      return [
+        { 'Student Email': 'aarav.sharma@college.edu', 'Date': '2026-12-04', 'Start Time': '10:00', 'End Time': '11:30' },
+        { 'Student Email': 'priya.nair@college.edu', 'Date': '2026-12-04', 'Start Time': '11:00', 'End Time': '12:30' },
+        { 'Student Email': 'rohan.verma@college.edu', 'Date': '2026-12-04', 'Start Time': '14:00', 'End Time': '15:30' },
+        { 'Student Email': 'meera.iyer@college.edu', 'Date': '2026-12-04', 'Start Time': '09:30', 'End Time': '11:00' },
+        { 'Student Email': 'kabir.patel@college.edu', 'Date': '2026-12-04', 'Start Time': '15:00', 'End Time': '16:30' },
+        { 'Student Email': 'ananya.das@college.edu', 'Date': '2026-12-04', 'Start Time': '10:00', 'End Time': '11:00' },
+        { 'Student Email': 'vikram.singh@college.edu', 'Date': '2026-12-04', 'Start Time': '13:00', 'End Time': '14:30' },
+        { 'Student Email': 'guest.external@gmail.com', 'Date': '2026-12-04', 'Start Time': '10:00', 'End Time': '11:30' }
+      ];
+    }
+
+    function downloadSampleExcel() {
+      try {
+        const ws = XLSX.utils.json_to_sheet(getSampleDataset());
+        const wb = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(wb, ws, 'Missed_Classes');
+        XLSX.writeFile(wb, 'sample_attendance_sheet.xlsx');
+        showToast('Sample Excel file downloaded.', 'success');
+      } catch (err) {
+        showToast('Failed to generate sample Excel file.', 'error');
+      }
+    }
+
+    function loadSampleData() {
+      const sample = getSampleDataset();
+      populateLoadedData(sample, Object.keys(sample[0]), 'sample_attendance_sheet.xlsx (Built-in)');
+      showToast('Loaded 8 sample student records.', 'success');
+    }
+
+    function handleFileUpload(file) {
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        try {
+          const data = new Uint8Array(e.target.result);
+          const workbook = XLSX.read(data, { type: 'array', cellDates: false });
+          const firstSheetName = workbook.SheetNames[0];
+          const worksheet = workbook.Sheets[firstSheetName];
+          const jsonRows = XLSX.utils.sheet_to_json(worksheet, { defval: '' });
+
+          if (!jsonRows || jsonRows.length === 0) {
+            showToast('The uploaded file appears to be empty.', 'warning');
+            return;
+          }
+
+          const headers = Object.keys(jsonRows[0]);
+          populateLoadedData(jsonRows, headers, file.name);
+          showToast(`Loaded ${jsonRows.length} rows from ${file.name}.`, 'success');
+        } catch (err) {
+          showToast(`Error parsing file: ${err.message}`, 'error');
+        }
+      };
+      reader.readAsArrayBuffer(file);
+    }
+
+    function populateLoadedData(rows, headers, fileName) {
+      state.rawRows = rows;
+      state.headers = headers;
+      state.fileName = fileName;
+      state.results = [];
+
+      document.getElementById('loaded-file-name').textContent = fileName;
+      document.getElementById('loaded-row-count').textContent = `${rows.length} row${rows.length === 1 ? '' : 's'}`;
+      document.getElementById('mapping-section').classList.remove('hidden');
+      document.getElementById('run-section').classList.remove('hidden');
+      document.getElementById('results-section').classList.add('hidden');
+      document.getElementById('progress-wrapper').classList.add('hidden');
+
+      populateColumnSelect('map-email', headers, ['email', 'student', 'mail', 'id']);
+      populateColumnSelect('map-date', headers, ['date', 'day']);
+      populateColumnSelect('map-start', headers, ['start', 'from', 'begin']);
+      populateColumnSelect('map-end', headers, ['end', 'to', 'finish']);
+    }
+
+    function populateColumnSelect(selectId, headers, keywords) {
+      const select = document.getElementById(selectId);
+      let bestMatch = headers[0] || '';
+      for (const h of headers) {
+        const lower = h.toLowerCase();
+        if (keywords.some(k => lower.includes(k))) {
+          bestMatch = h;
+          break;
+        }
+      }
+      select.innerHTML = headers
+        .map(h => `<option value="${escapeHtml(h)}" ${h === bestMatch ? 'selected' : ''}>${escapeHtml(h)}</option>`)
+        .join('');
+    }
+
+    function clearLoadedData() {
+      state.rawRows = [];
+      state.headers = [];
+      state.results = [];
+      state.fileName = '';
+      document.getElementById('mapping-section').classList.add('hidden');
+      document.getElementById('run-section').classList.add('hidden');
+      document.getElementById('results-section').classList.add('hidden');
+      showToast('Cleared loaded file.', 'info');
+    }
+
+    // =========================================================================
+    // Date & Time Parsing (Handles Excel Serials & Standard Strings)
+    // =========================================================================
+    function parseDateValue(val) {
+      if (val === null || val === undefined || val === '') return null;
+
+      // Excel serial date number (e.g., 46360)
+      if (typeof val === 'number' && val > 20000) {
+        const utcDays = Math.floor(val - 25569);
+        const d = new Date(utcDays * 86400 * 1000);
+        return { year: d.getUTCFullYear(), month: d.getUTCMonth() + 1, day: d.getUTCDate() };
+      }
+
+      const str = String(val).trim();
+      // YYYY-MM-DD
+      let m = str.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/);
+      if (m) return { year: +m[1], month: +m[2], day: +m[3] };
+
+      // DD-MM-YYYY or MM/DD/YYYY fallback via Date.parse
+      const parsed = new Date(str);
+      if (!isNaN(parsed.getTime())) {
+        return { year: parsed.getFullYear(), month: parsed.getMonth() + 1, day: parsed.getDate() };
+      }
+      return null;
+    }
+
+    function parseTimeValue(val) {
+      if (val === null || val === undefined || val === '') return null;
+
+      // Excel serial time fraction (0.0 to < 1.0, or date+time decimal)
+      if (typeof val === 'number') {
+        const frac = val % 1;
+        const totalMinutes = Math.round(frac * 24 * 60);
+        return { hours: Math.floor(totalMinutes / 60) % 24, minutes: totalMinutes % 60 };
+      }
+
+      const str = String(val).trim().toUpperCase();
+      // Matches 10:00, 10:00:00, 10:00 AM, 2:30 PM
+      const m = str.match(/^(\d{1,2}):(\d{2})(?::\d{2})?\s*(AM|PM)?$/);
+      if (m) {
+        let hours = parseInt(m[1], 10);
+        const minutes = parseInt(m[2], 10);
+        const meridiem = m[3];
+        if (meridiem === 'PM' && hours < 12) hours += 12;
+        if (meridiem === 'AM' && hours === 12) hours = 0;
+        return { hours, minutes };
+      }
+      return null;
+    }
+
+    function buildIsoWindow(dateRaw, startRaw, endRaw) {
+      const d = parseDateValue(dateRaw);
+      const s = parseTimeValue(startRaw);
+      const e = parseTimeValue(endRaw);
+      if (!d || !s || !e) return null;
+
+      const startObj = new Date(d.year, d.month - 1, d.day, s.hours, s.minutes, 0);
+      const endObj = new Date(d.year, d.month - 1, d.day, e.hours, e.minutes, 0);
+
+      const pad = (n) => String(n).padStart(2, '0');
+      const formattedDate = `${d.year}-${pad(d.month)}-${pad(d.day)}`;
+      const formattedSlot = `${pad(s.hours)}:${pad(s.minutes)} – ${pad(e.hours)}:${pad(e.minutes)}`;
+
+      return {
+        isoStart: startObj.toISOString(),
+        isoEnd: endObj.toISOString(),
+        formattedDate,
+        formattedSlot
+      };
+    }
+
+    // =========================================================================
+    // Attendance Check Runner (Demo Mode & Live Google API Mode)
+    // =========================================================================
+    async function runAttendanceCheck() {
+      if (state.rawRows.length === 0) {
+        showToast('Please upload a file or load sample data first.', 'warning');
+        return;
+      }
+
+      if (state.mode === 'live' && !state.accessToken) {
+        showToast('Please sign in with Google in the configuration panel first.', 'warning');
+        return;
+      }
+
+      const emailCol = document.getElementById('map-email').value;
+      const dateCol = document.getElementById('map-date').value;
+      const startCol = document.getElementById('map-start').value;
+      const endCol = document.getElementById('map-end').value;
+      const ignoreAllDay = document.getElementById('opt-ignore-allday').checked;
+      const ignoreDeclined = document.getElementById('opt-ignore-declined').checked;
+
+      state.isRunning = true;
+      state.isCancelled = false;
+      state.results = [];
+
+      const btnRun = document.getElementById('btn-run-check');
+      const btnStop = document.getElementById('btn-stop-check');
+      const progressWrapper = document.getElementById('progress-wrapper');
+      const progressBar = document.getElementById('progress-bar');
+      const progressText = document.getElementById('progress-text');
+      const progressPercent = document.getElementById('progress-percent');
+
+      btnRun.disabled = true;
+      btnStop.classList.remove('hidden');
+      progressWrapper.classList.remove('hidden');
+      document.getElementById('results-section').classList.remove('hidden');
+
+      const total = state.rawRows.length;
+
+      for (let i = 0; i < total; i++) {
+        if (state.isCancelled) {
+          showToast(`Stopped at row ${i} of ${total}.`, 'warning');
+          break;
+        }
+
+        const row = state.rawRows[i];
+        const email = String(row[emailCol] || '').trim();
+        const windowObj = buildIsoWindow(row[dateCol], row[startCol], row[endCol]);
+
+        progressText.textContent = `Checking ${i + 1} of ${total}: ${email || 'Unknown'}...`;
+        const pct = Math.round(((i + 1) / total) * 100);
+        progressBar.style.width = `${pct}%`;
+        progressPercent.textContent = `${pct}%`;
+
+        let outcome;
+        if (!email || !windowObj) {
+          outcome = {
+            category: 'ERROR',
+            statusLabel: 'Invalid Row Data',
+            events: [],
+            note: 'Missing or invalid email, date, or time format.'
+          };
+        } else if (state.mode === 'demo') {
+          await sleep(250);
+          outcome = simulateCalendarLookup(email, i);
+        } else {
+          outcome = await fetchGoogleCalendarEvents(email, windowObj.isoStart, windowObj.isoEnd, ignoreAllDay, ignoreDeclined);
+          if (i < total - 1) await sleep(150); // Rate-limit safety delay
+        }
+
+        state.results.push({
+          originalRow: row,
+          email,
+          formattedDate: windowObj ? windowObj.formattedDate : String(row[dateCol] || ''),
+          formattedSlot: windowObj ? windowObj.formattedSlot : `${row[startCol] || ''} – ${row[endCol] || ''}`,
+          ...outcome
+        });
+
+        updateKPIs();
+        renderResultsTable();
+      }
+
+      state.isRunning = false;
+      btnRun.disabled = false;
+      btnStop.classList.add('hidden');
+      if (!state.isCancelled) {
+        progressText.textContent = `Completed ${total} of ${total} records.`;
+        showToast('Attendance cross-check complete!', 'success');
+      }
+    }
+
+    function stopAttendanceCheck() {
+      if (state.isRunning) {
+        state.isCancelled = true;
+      }
+    }
+
+    // Live Google Calendar API Lookup
+    async function fetchGoogleCalendarEvents(email, isoStart, isoEnd, ignoreAllDay, ignoreDeclined) {
+      const url = `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(email)}/events?timeMin=${encodeURIComponent(isoStart)}&timeMax=${encodeURIComponent(isoEnd)}&singleEvents=true`;
+
+      try {
+        const res = await fetch(url, {
+          headers: { Authorization: `Bearer ${state.accessToken}` }
+        });
+
+        if (res.status === 401) {
+          state.isCancelled = true;
+          updateAuthUI(false);
+          state.accessToken = null;
+          showToast('Google session expired. Please sign in again.', 'error');
+          return {
+            category: 'ERROR',
+            statusLabel: 'Auth Expired',
+            events: [],
+            note: 'OAuth token expired. Re-authenticate and run again.'
+          };
+        }
+
+        if (res.status === 403 || res.status === 404) {
+          return {
+            category: 'ERROR',
+            statusLabel: 'Access Denied / Not Found',
+            events: [],
+            note: 'Calendar is private or email is outside your Google Workspace domain.'
+          };
+        }
+
+        if (!res.ok) {
+          return {
+            category: 'ERROR',
+            statusLabel: `API Error (${res.status})`,
+            events: [],
+            note: res.statusText || 'Unexpected API response.'
+          };
+        }
+
+        const data = await res.json();
+        let items = Array.isArray(data.items) ? data.items : [];
+
+        // Apply filters
+        if (ignoreAllDay) {
+          items = items.filter(ev => ev.start && ev.start.dateTime);
+        }
+        if (ignoreDeclined) {
+          items = items.filter(ev => {
+            if (!Array.isArray(ev.attendees)) return true;
+            const studentAtt = ev.attendees.find(a => a.email && a.email.toLowerCase() === email.toLowerCase());
+            return !studentAtt || studentAtt.responseStatus !== 'declined';
+          });
+        }
+
+        if (items.length === 0) {
+          return {
+            category: 'NONE',
+            statusLabel: 'No Event Found',
+            events: [],
+            note: 'Calendar was free during this time slot.'
+          };
+        }
+
+        const parsedEvents = items.map(ev => {
+          const isPrivate = !ev.summary || (ev.visibility === 'private' && !ev.summary);
+          const organizer = (ev.organizer && ev.organizer.email) || (ev.creator && ev.creator.email) || 'Hidden / Unknown';
+          let rsvp = 'N/A';
+          if (Array.isArray(ev.attendees)) {
+            const studentAtt = ev.attendees.find(a => a.email && a.email.toLowerCase() === email.toLowerCase());
+            if (studentAtt && studentAtt.responseStatus) {
+              rsvp = formatRsvp(studentAtt.responseStatus);
+            }
+          }
+          return {
+            title: isPrivate ? 'Busy (Private Details)' : ev.summary,
+            organizer,
+            rsvp,
+            isPrivate
+          };
+        });
+
+        const allPrivate = parsedEvents.every(ev => ev.isPrivate);
+        return {
+          category: allPrivate ? 'BUSY' : 'MATCH',
+          statusLabel: allPrivate ? 'Busy (Private Details)' : `Match Found (${parsedEvents.length})`,
+          events: parsedEvents,
+          note: ''
+        };
+      } catch (err) {
+        return {
+          category: 'ERROR',
+          statusLabel: 'Network Error',
+          events: [],
+          note: err.message
+        };
+      }
+    }
+
+    // Demo Mode Realistic Simulation
+    function simulateCalendarLookup(email, index) {
+      const lower = email.toLowerCase();
+      if (lower.includes('gmail.com') || lower.includes('external')) {
+        return {
+          category: 'ERROR',
+          statusLabel: 'Access Denied / Not Found',
+          events: [],
+          note: 'Calendar is private or email is outside your organization.'
+        };
+      }
+
+      const scenarios = [
+        {
+          category: 'MATCH',
+          statusLabel: 'Match Found (1)',
+          events: [{ title: 'Campus Placement Interview — Technical Round', organizer: 'placements@college.edu', rsvp: 'Accepted' }],
+          note: ''
+        },
+        {
+          category: 'BUSY',
+          statusLabel: 'Busy (Private Details)',
+          events: [{ title: 'Busy (Private Details)', organizer: 'Hidden (Free/Busy Only)', rsvp: 'N/A' }],
+          note: ''
+        },
+        {
+          category: 'NONE',
+          statusLabel: 'No Event Found',
+          events: [],
+          note: 'Calendar was free during this time slot.'
+        },
+        {
+          category: 'MATCH',
+          statusLabel: 'Match Found (2)',
+          events: [
+            { title: 'Student Council Budget Review', organizer: 'dean.office@college.edu', rsvp: 'Accepted' },
+            { title: 'Lab Equipment Orientation', organizer: 'robotics.lab@college.edu', rsvp: 'Tentative' }
+          ],
+          note: ''
+        },
+        {
+          category: 'MATCH',
+          statusLabel: 'Match Found (1)',
+          events: [{ title: 'Campus Health Center — Medical Appointment', organizer: 'healthcenter@college.edu', rsvp: 'Accepted' }],
+          note: ''
+        },
+        {
+          category: 'NONE',
+          statusLabel: 'No Event Found',
+          events: [],
+          note: 'Calendar was free during this time slot.'
+        },
+        {
+          category: 'MATCH',
+          statusLabel: 'Match Found (1)',
+          events: [{ title: 'Inter-University Debate Competition Briefing', organizer: 'cultural.comm@college.edu', rsvp: 'Accepted' }],
+          note: ''
+        }
+      ];
+
+      return scenarios[index % scenarios.length];
+    }
+
+    // =========================================================================
+    // Results Dashboard, Filtering & Export
+    // =========================================================================
+    function updateKPIs() {
+      const total = state.results.length;
+      const match = state.results.filter(r => r.category === 'MATCH').length;
+      const busy = state.results.filter(r => r.category === 'BUSY').length;
+      const none = state.results.filter(r => r.category === 'NONE').length;
+      const error = state.results.filter(r => r.category === 'ERROR').length;
+
+      document.getElementById('kpi-total').textContent = total;
+      document.getElementById('kpi-match').textContent = match;
+      document.getElementById('kpi-busy').textContent = busy;
+      document.getElementById('kpi-none').textContent = none;
+      document.getElementById('kpi-error').textContent = error;
+    }
+
+    function setFilter(filterKey) {
+      state.activeFilter = filterKey;
+      document.querySelectorAll('.filter-tab').forEach(btn => {
+        if (btn.dataset.filter === filterKey) {
+          btn.className = 'filter-tab px-3 py-1.5 rounded-lg text-xs font-semibold bg-navy-900 text-white transition-colors';
+        } else {
+          btn.className = 'filter-tab px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-100 text-slate-600 hover:bg-slate-200 transition-colors';
+        }
+      });
+      renderResultsTable();
+    }
+
+    function renderResultsTable() {
+      const tbody = document.getElementById('results-tbody');
+      const query = (document.getElementById('search-input').value || '').trim().toLowerCase();
+
+      const filtered = state.results.filter(r => {
+        if (state.activeFilter !== 'ALL' && r.category !== state.activeFilter) return false;
+        if (query) {
+          const emailMatch = r.email.toLowerCase().includes(query);
+          const eventMatch = r.events.some(ev => ev.title.toLowerCase().includes(query) || ev.organizer.toLowerCase().includes(query));
+          const noteMatch = (r.note || '').toLowerCase().includes(query);
+          return emailMatch || eventMatch || noteMatch;
+        }
+        return true;
+      });
+
+      if (filtered.length === 0) {
+        tbody.innerHTML = `
+          <tr>
+            <td colspan="4" class="py-10 text-center text-sm text-slate-400">
+              No matching records found for the current filter.
+            </td>
+          </tr>`;
+        return;
+      }
+
+      tbody.innerHTML = filtered.map(r => {
+        const badgeHtml = getStatusBadgeHtml(r.category, r.statusLabel);
+        let detailsHtml = '';
+
+        if (r.events.length > 0) {
+          detailsHtml = `<div class="space-y-2">` + r.events.map(ev => `
+            <div class="p-2.5 rounded-lg bg-slate-50 border border-slate-200/80">
+              <div class="font-medium text-navy-900 text-xs sm:text-sm">${escapeHtml(ev.title)}</div>
+              <div class="text-xs text-slate-500 mt-0.5 flex flex-wrap gap-x-3 gap-y-0.5">
+                <span><strong>Organizer:</strong> ${escapeHtml(ev.organizer)}</span>
+                <span><strong>RSVP:</strong> ${escapeHtml(ev.rsvp)}</span>
+              </div>
+            </div>
+          `).join('') + `</div>`;
+        } else {
+          detailsHtml = `<span class="text-xs text-slate-500 italic">${escapeHtml(r.note || '—')}</span>`;
+        }
+
+        return `
+          <tr class="hover:bg-slate-50/70 transition-colors align-top">
+            <td class="py-3.5 px-4 font-medium text-navy-900 break-all">${escapeHtml(r.email)}</td>
+            <td class="py-3.5 px-4 whitespace-nowrap">
+              <div class="text-xs sm:text-sm font-medium text-slate-800">${escapeHtml(r.formattedDate)}</div>
+              <div class="text-xs text-slate-500">${escapeHtml(r.formattedSlot)}</div>
+            </td>
+            <td class="py-3.5 px-4 whitespace-nowrap">${badgeHtml}</td>
+            <td class="py-3.5 px-4 min-w-[260px]">${detailsHtml}</td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    function getStatusBadgeHtml(category, label) {
+      const styles = {
+        MATCH: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+        BUSY: 'bg-amber-50 text-amber-700 border-amber-200',
+        NONE: 'bg-slate-100 text-slate-700 border-slate-200',
+        ERROR: 'bg-rose-50 text-rose-700 border-rose-200'
+      };
+      const cls = styles[category] || styles.NONE;
+      return `<span class="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold border ${cls}">${escapeHtml(label)}</span>`;
+    }
+
+    function exportResults(format) {
+      if (state.results.length === 0) {
+        showToast('No results to export yet.', 'warning');
+        return;
+      }
+
+      const exportRows = state.results.map(r => {
+        const titles = r.events.length > 0 ? r.events.map(e => e.title).join(' | ') : (r.note || '');
+        const organizers = r.events.length > 0 ? r.events.map(e => e.organizer).join(' | ') : '';
+        const rsvps = r.events.length > 0 ? r.events.map(e => e.rsvp).join(' | ') : '';
+
+        return {
+          ...r.originalRow,
+          'Status': r.statusLabel,
+          'Event Title(s)': titles,
+          'Organizer': organizers,
+          'RSVP Status': rsvps
+        };
+      });
+
+      try {
+        const ws = XLSX.utils.json_to_sheet(exportRows);
+        const wb = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(wb, ws, 'Attendance_Results');
+        const timestamp = new Date().toISOString().slice(0, 10);
+        if (format === 'csv') {
+          XLSX.writeFile(wb, `attendance_verified_${timestamp}.csv`, { bookType: 'csv' });
+        } else {
+          XLSX.writeFile(wb, `attendance_verified_${timestamp}.xlsx`);
+        }
+        showToast(`Exported results as .${format.toUpperCase()}`, 'success');
+      } catch (err) {
+        showToast(`Export failed: ${err.message}`, 'error');
+      }
+    }
+
+    // =========================================================================
+    // Helpers
+    // =========================================================================
+    function formatRsvp(status) {
+      const map = {
+        accepted: 'Accepted',
+        declined: 'Declined',
+        tentative: 'Maybe / Tentative',
+        needsAction: 'No Response'
+      };
+      return map[status] || status;
+    }
+
+    function sleep(ms) {
+      return new Promise(resolve => setTimeout(resolve, ms));
+    }
+
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+  </script>
+</body>
+</html>
