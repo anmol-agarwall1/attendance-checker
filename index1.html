@@ -1,0 +1,1536 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Attendance Cross-Checker — Placement Missed Lecture Verification</title>
+
+  <!-- Inter Font -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
+          },
+          colors: {
+            navy: {
+              800: '#1e3a5f',
+              900: '#0f172a',
+            },
+          },
+        },
+      },
+    };
+  </script>
+
+  <!-- Lucide Icons -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+
+  <!-- SheetJS (Excel / CSV parsing & export) -->
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.2/package/dist/xlsx.full.min.js"></script>
+
+  <!-- Google Identity Services (OAuth 2.0) -->
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
+</head>
+<body class="min-h-screen bg-slate-50 text-slate-800 font-sans flex flex-col antialiased">
+
+  <!-- Toast Notification Container -->
+  <div id="toast-container" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-sm w-[calc(100%-2rem)] pointer-events-none"></div>
+
+  <!-- Top Navigation Header -->
+  <header class="bg-navy-900 text-white border-b border-white/10 sticky top-0 z-30 shadow-sm">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-3">
+      <!-- Brand -->
+      <div class="flex items-center gap-3 min-w-0">
+        <div class="w-9 h-9 rounded-lg bg-white/10 border border-white/15 flex items-center justify-center shrink-0">
+          <i data-lucide="calendar-check-2" class="w-5 h-5 text-emerald-400"></i>
+        </div>
+        <div class="truncate">
+          <h1 class="text-base sm:text-lg font-semibold tracking-tight leading-tight truncate">Attendance Cross-Checker</h1>
+          <p class="text-xs text-slate-300 hidden sm:block">Placement Process Missed Lecture Verification</p>
+        </div>
+      </div>
+
+      <!-- Google Auth Controls -->
+      <div class="flex items-center gap-2.5 shrink-0">
+        <div id="auth-status-badge" class="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-white/10 text-slate-200 border border-white/15">
+          <span class="w-2 h-2 rounded-full bg-slate-400"></span>
+          <span>Not Connected</span>
+        </div>
+        <button id="btn-google-signin" type="button" onclick="handleGoogleSignIn()"
+          class="inline-flex items-center justify-center gap-2 px-3.5 sm:px-4 py-2 rounded-lg bg-white hover:bg-slate-100 text-navy-900 text-xs sm:text-sm font-semibold transition-colors shadow-sm">
+          <i data-lucide="log-in" class="w-4 h-4"></i>
+          <span>Sign in with Google</span>
+        </button>
+        <button id="btn-google-signout" type="button" onclick="handleGoogleSignOut()"
+          class="hidden inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-white/10 hover:bg-rose-500/20 text-white border border-white/15 hover:border-rose-400/40 text-xs sm:text-sm font-medium transition-colors">
+          <i data-lucide="log-out" class="w-4 h-4"></i>
+          <span>Sign Out</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Content -->
+  <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 space-y-6">
+
+    <!-- Step 1: Upload Form Response Sheet -->
+    <section class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+      <div class="px-5 py-4 border-b border-slate-100 bg-slate-50/70 flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-center gap-2.5">
+          <span class="w-7 h-7 rounded-lg bg-navy-900 text-white flex items-center justify-center text-xs font-bold">1</span>
+          <div>
+            <h2 class="text-sm sm:text-base font-semibold text-navy-900">Upload Google Form Response Export</h2>
+            <p class="text-xs text-slate-500">Supports .xlsx, .xls, and .csv exports with Lectures 1–5 auto-detection</p>
+          </div>
+        </div>
+        <button type="button" onclick="downloadFormTemplate()"
+          class="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 text-xs font-medium transition-colors">
+          <i data-lucide="file-spreadsheet" class="w-3.5 h-3.5 text-emerald-600"></i>
+          <span>Download Form Template (.xlsx)</span>
+        </button>
+      </div>
+
+      <div class="p-5 space-y-4">
+        <!-- Drop Zone -->
+        <div id="drop-zone"
+          class="border-2 border-dashed border-slate-300 hover:border-navy-800/60 rounded-xl p-6 sm:p-8 text-center transition-colors cursor-pointer bg-slate-50/50 hover:bg-slate-50">
+          <input id="file-input" type="file" accept=".xlsx,.xls,.csv" class="hidden" />
+          <div class="w-12 h-12 rounded-xl bg-navy-900/5 text-navy-900 flex items-center justify-center mx-auto mb-3">
+            <i data-lucide="upload-cloud" class="w-6 h-6"></i>
+          </div>
+          <p class="text-sm font-medium text-navy-900">
+            Drop your Google Form Excel/CSV file here, or <span class="text-navy-800 underline underline-offset-2">browse</span>
+          </p>
+          <p class="text-xs text-slate-500 mt-1">Automatically expands Lectures 1–5, ignores junk columns, and runs 100% in your browser</p>
+        </div>
+
+        <!-- Loaded File Summary & Collapsible Column Mapping Override -->
+        <div id="loaded-summary-wrapper" class="hidden space-y-3 pt-1">
+          <div class="flex flex-wrap items-center justify-between gap-2 bg-emerald-50/70 border border-emerald-200 rounded-lg px-4 py-2.5">
+            <div class="flex items-center gap-2 text-xs sm:text-sm text-emerald-900 font-medium">
+              <i data-lucide="file-check-2" class="w-4 h-4 text-emerald-600 shrink-0"></i>
+              <span id="loaded-file-info">Loaded file</span>
+            </div>
+            <div class="flex items-center gap-2">
+              <button type="button" onclick="toggleMappingOverride()"
+                class="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium text-navy-800 bg-white border border-slate-300 hover:bg-slate-50 transition-colors">
+                <i data-lucide="sliders-horizontal" class="w-3.5 h-3.5"></i>
+                <span>Column Mapping Override</span>
+                <i id="mapping-chevron" data-lucide="chevron-down" class="w-3.5 h-3.5 transition-transform"></i>
+              </button>
+              <button type="button" onclick="clearLoadedData()"
+                class="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium text-rose-700 hover:bg-rose-100/70 transition-colors">
+                <i data-lucide="x" class="w-3.5 h-3.5"></i>
+                <span>Remove</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Collapsible Mapping Override Panel -->
+          <div id="mapping-override-panel" class="hidden bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-4">
+            <div class="flex items-center justify-between">
+              <p class="text-xs font-semibold text-navy-900 uppercase tracking-wider">Core Form Fields</p>
+              <span class="text-xs text-slate-500">Auto-mapped from headers — tweak if needed</span>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              <div>
+                <label for="map-email" class="block text-xs font-medium text-slate-700 mb-1">Email Address</label>
+                <select id="map-email" onchange="rebuildLecturePreview()" class="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-800"></select>
+              </div>
+              <div>
+                <label for="map-name" class="block text-xs font-medium text-slate-700 mb-1">Full Name</label>
+                <select id="map-name" onchange="rebuildLecturePreview()" class="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-800"></select>
+              </div>
+              <div>
+                <label for="map-pgpid" class="block text-xs font-medium text-slate-700 mb-1">PGP ID</label>
+                <select id="map-pgpid" onchange="rebuildLecturePreview()" class="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-800"></select>
+              </div>
+              <div>
+                <label for="map-pcomid" class="block text-xs font-medium text-slate-700 mb-1">PCom ID</label>
+                <select id="map-pcomid" onchange="rebuildLecturePreview()" class="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-800"></select>
+              </div>
+              <div class="sm:col-span-2">
+                <label for="map-process" class="block text-xs font-medium text-slate-700 mb-1">Company Process</label>
+                <select id="map-process" onchange="rebuildLecturePreview()" class="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-800"></select>
+              </div>
+              <div>
+                <label for="map-date" class="block text-xs font-medium text-slate-700 mb-1">Date of the Process</label>
+                <select id="map-date" onchange="rebuildLecturePreview()" class="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-800"></select>
+              </div>
+              <div>
+                <label for="map-slot" class="block text-xs font-medium text-slate-700 mb-1">Scheduled Slot Timing</label>
+                <select id="map-slot" onchange="rebuildLecturePreview()" class="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-800"></select>
+              </div>
+            </div>
+
+            <div class="pt-2 border-t border-slate-200 space-y-2.5">
+              <p class="text-xs font-semibold text-navy-900 uppercase tracking-wider">Missed Lecture Pairs (Lectures 1–5)</p>
+              <div id="lecture-mapping-grid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                <!-- Dynamically populated for Lectures 1..5 -->
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Step 2: Time Window Configuration & Run -->
+    <section id="run-section" class="hidden bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+      <div class="px-5 py-4 border-b border-slate-100 bg-slate-50/70 flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-center gap-2.5">
+          <span class="w-7 h-7 rounded-lg bg-navy-900 text-white flex items-center justify-center text-xs font-bold">2</span>
+          <div>
+            <h2 class="text-sm sm:text-base font-semibold text-navy-900">Configure Lecture Window &amp; Run Cross-Check</h2>
+            <p id="run-subtitle" class="text-xs text-slate-500">Sign in with Google in the top bar to enable calendar verification.</p>
+          </div>
+        </div>
+        <div id="batch-info-pill" class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-slate-100 text-slate-700 text-xs font-medium border border-slate-200">
+          <i data-lucide="layers" class="w-3.5 h-3.5 text-navy-800"></i>
+          <span id="batch-info-text">0 lectures queued</span>
+        </div>
+      </div>
+
+      <div class="p-5 space-y-5">
+        <!-- Configuration Controls -->
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-4 pb-4 border-b border-slate-100">
+          <!-- Lecture Duration -->
+          <div class="space-y-1.5">
+            <label for="lecture-duration" class="block text-xs font-semibold text-slate-700">Lecture Duration (minutes)</label>
+            <div class="flex items-center gap-2">
+              <input id="lecture-duration" type="number" min="15" max="300" step="5" value="90"
+                class="w-20 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm font-medium text-navy-900 focus:outline-none focus:ring-2 focus:ring-navy-900/20 focus:border-navy-900" />
+              <div class="flex flex-wrap gap-1">
+                <button type="button" onclick="setDurationPreset(60)" class="dur-preset px-2 py-1 rounded-md text-xs font-medium bg-slate-100 hover:bg-slate-200 text-slate-700 transition-colors" data-val="60">60m</button>
+                <button type="button" onclick="setDurationPreset(75)" class="dur-preset px-2 py-1 rounded-md text-xs font-medium bg-slate-100 hover:bg-slate-200 text-slate-700 transition-colors" data-val="75">75m</button>
+                <button type="button" onclick="setDurationPreset(90)" class="dur-preset px-2 py-1 rounded-md text-xs font-semibold bg-navy-900 text-white transition-colors" data-val="90">90m</button>
+                <button type="button" onclick="setDurationPreset(105)" class="dur-preset px-2 py-1 rounded-md text-xs font-medium bg-slate-100 hover:bg-slate-200 text-slate-700 transition-colors" data-val="105">105m</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Buffer Window -->
+          <div class="space-y-1.5">
+            <label class="block text-xs font-semibold text-slate-700">Buffer Window (± mins around lecture)</label>
+            <div class="flex items-center gap-1.5">
+              <button type="button" onclick="setBufferPreset(0)" class="buf-preset px-3 py-1.5 rounded-lg text-xs font-semibold bg-navy-900 text-white transition-colors" data-val="0">0 min</button>
+              <button type="button" onclick="setBufferPreset(15)" class="buf-preset px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-100 hover:bg-slate-200 text-slate-700 transition-colors" data-val="15">±15 min</button>
+              <button type="button" onclick="setBufferPreset(30)" class="buf-preset px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-100 hover:bg-slate-200 text-slate-700 transition-colors" data-val="30">±30 min</button>
+            </div>
+          </div>
+
+          <!-- Timezone -->
+          <div class="space-y-1.5">
+            <label for="timezone-select" class="block text-xs font-semibold text-slate-700">Campus Timezone</label>
+            <select id="timezone-select" class="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-navy-900/20 focus:border-navy-900"></select>
+          </div>
+        </div>
+
+        <!-- Filter Checkboxes & Run Buttons -->
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div class="flex flex-wrap items-center gap-5 text-xs sm:text-sm text-slate-700">
+            <label class="inline-flex items-center gap-2 cursor-pointer select-none">
+              <input id="opt-ignore-allday" type="checkbox" checked class="w-4 h-4 rounded border-slate-300 text-navy-900 focus:ring-navy-900" />
+              <span>Ignore All-Day Events</span>
+            </label>
+            <label class="inline-flex items-center gap-2 cursor-pointer select-none">
+              <input id="opt-ignore-declined" type="checkbox" checked class="w-4 h-4 rounded border-slate-300 text-navy-900 focus:ring-navy-900" />
+              <span>Ignore Declined Events</span>
+            </label>
+          </div>
+
+          <div class="flex items-center gap-2.5">
+            <button id="btn-run-check" type="button" onclick="runAttendanceCheck()" disabled
+              class="flex-1 sm:flex-none inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-lg bg-navy-900 hover:bg-navy-800 disabled:opacity-50 disabled:cursor-not-allowed text-white text-sm font-semibold transition-colors shadow-sm">
+              <i data-lucide="play" class="w-4 h-4"></i>
+              <span>Run Attendance Check</span>
+            </button>
+            <button id="btn-stop-check" type="button" onclick="stopAttendanceCheck()"
+              class="hidden inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-sm font-medium transition-colors shadow-sm">
+              <i data-lucide="square" class="w-4 h-4"></i>
+              <span>Stop</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Real-Time Progress Bar -->
+        <div id="progress-wrapper" class="hidden space-y-1.5 pt-1">
+          <div class="flex items-center justify-between text-xs font-medium text-slate-600">
+            <span id="progress-text">Preparing API batches...</span>
+            <span id="progress-percent">0%</span>
+          </div>
+          <div class="w-full h-2.5 bg-slate-100 rounded-full overflow-hidden border border-slate-200/70">
+            <div id="progress-bar" class="h-full bg-emerald-500 rounded-full transition-all duration-200" style="width: 0%"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Step 3: Results Dashboard & Dual Export -->
+    <section id="results-section" class="hidden space-y-5">
+      <!-- 5 KPI Summary Cards -->
+      <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 sm:gap-4">
+        <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
+          <p class="text-xs font-medium text-slate-500 uppercase tracking-wider">Total Lectures</p>
+          <p id="kpi-total" class="text-2xl font-bold text-navy-900 mt-1">0</p>
+          <p id="kpi-submissions-sub" class="text-[11px] text-slate-500 mt-0.5">0 Form Submissions</p>
+        </div>
+        <div class="bg-white rounded-xl border border-emerald-200 p-4 shadow-sm">
+          <p class="text-xs font-medium text-emerald-700 uppercase tracking-wider">Match Found</p>
+          <p id="kpi-match" class="text-2xl font-bold text-emerald-700 mt-1">0</p>
+          <p class="text-[11px] text-emerald-600/80 mt-0.5">Overlapping event</p>
+        </div>
+        <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
+          <p class="text-xs font-medium text-slate-600 uppercase tracking-wider">No Event Found</p>
+          <p id="kpi-none" class="text-2xl font-bold text-slate-700 mt-1">0</p>
+          <p class="text-[11px] text-slate-500 mt-0.5">No direct overlap</p>
+        </div>
+        <div class="bg-white rounded-xl border border-amber-200 p-4 shadow-sm">
+          <p class="text-xs font-medium text-amber-700 uppercase tracking-wider">Access Denied</p>
+          <p id="kpi-denied" class="text-2xl font-bold text-amber-700 mt-1">0</p>
+          <p class="text-[11px] text-amber-600/80 mt-0.5">Private / external</p>
+        </div>
+        <div class="bg-white rounded-xl border border-rose-200 p-4 shadow-sm col-span-2 sm:col-span-1">
+          <p class="text-xs font-medium text-rose-700 uppercase tracking-wider">Errors</p>
+          <p id="kpi-error" class="text-2xl font-bold text-rose-700 mt-1">0</p>
+          <p class="text-[11px] text-rose-600/80 mt-0.5">Invalid data / API</p>
+        </div>
+      </div>
+
+      <!-- Results Table Card -->
+      <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+        <!-- Toolbar: Dual Export, Filter Pills & Search -->
+        <div class="p-4 border-b border-slate-200 bg-slate-50/70 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <h3 class="text-sm sm:text-base font-semibold text-navy-900">Lecture Verification Results</h3>
+            <div class="flex flex-wrap items-center gap-2">
+              <button type="button" onclick="exportDetailedExcel()"
+                class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition-colors shadow-sm">
+                <i data-lucide="download" class="w-3.5 h-3.5"></i>
+                <span>Export Detailed (.xlsx)</span>
+              </button>
+              <button type="button" onclick="exportFormSummaryExcel()"
+                class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-navy-900 hover:bg-navy-800 text-white text-xs font-semibold transition-colors shadow-sm">
+                <i data-lucide="table-properties" class="w-3.5 h-3.5"></i>
+                <span>Export Form Summary (.xlsx)</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="flex flex-col md:flex-row md:items-center justify-between gap-3">
+            <!-- Status Filter Pills -->
+            <div id="filter-tabs" class="flex flex-wrap items-center gap-1.5">
+              <button type="button" data-filter="ALL" onclick="setFilter('ALL')"
+                class="filter-tab px-3 py-1.5 rounded-lg text-xs font-semibold bg-navy-900 text-white transition-colors">All</button>
+              <button type="button" data-filter="MATCH" onclick="setFilter('MATCH')"
+                class="filter-tab px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-100 text-slate-600 hover:bg-slate-200 transition-colors">Match Found</button>
+              <button type="button" data-filter="NONE" onclick="setFilter('NONE')"
+                class="filter-tab px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-100 text-slate-600 hover:bg-slate-200 transition-colors">No Event Found</button>
+              <button type="button" data-filter="DENIED" onclick="setFilter('DENIED')"
+                class="filter-tab px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-100 text-slate-600 hover:bg-slate-200 transition-colors">Access Denied</button>
+              <button type="button" data-filter="ERROR" onclick="setFilter('ERROR')"
+                class="filter-tab px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-100 text-slate-600 hover:bg-slate-200 transition-colors">Error</button>
+            </div>
+
+            <!-- Search Input -->
+            <div class="relative w-full md:w-72">
+              <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+              <input id="search-input" type="text" oninput="renderResultsTable()"
+                placeholder="Search name, PGP ID, company, subject..."
+                class="w-full pl-9 pr-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs sm:text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-navy-900/20 focus:border-navy-900" />
+            </div>
+          </div>
+        </div>
+
+        <!-- Responsive Results Table -->
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse">
+            <thead>
+              <tr class="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-500 uppercase tracking-wider">
+                <th class="py-3 px-4">Student</th>
+                <th class="py-3 px-4">Process</th>
+                <th class="py-3 px-4">Missed Lecture</th>
+                <th class="py-3 px-4 whitespace-nowrap">Status</th>
+                <th class="py-3 px-4">Calendar Event Details</th>
+              </tr>
+            </thead>
+            <tbody id="results-tbody" class="divide-y divide-slate-100 text-sm">
+              <!-- Populated dynamically -->
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Footer -->
+  <footer class="border-t border-slate-200 bg-white mt-auto">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-500">
+      <span>Attendance Cross-Checker &bull; MBA Placement Missed Lecture Verification</span>
+      <span>100% client-side &bull; Student data and OAuth tokens never leave your browser.</span>
+    </div>
+  </footer>
+
+  <script>
+    // =========================================================================
+    // Configuration & Global State
+    // =========================================================================
+    const GOOGLE_CLIENT_ID = "983307999051-umst4888ac6qhu65s54380676irrbme8.apps.googleusercontent.com";
+    const CALENDAR_SCOPE = "https://www.googleapis.com/auth/calendar.readonly";
+
+    const state = {
+      accessToken: null,
+      tokenClient: null,
+      rawRows: [],          // Original form rows from SheetJS
+      headers: [],          // Original headers from uploaded file
+      fileName: "",
+      bufferMinutes: 0,     // Default ±0 mins
+      lectureItems: [],     // Expanded/unpivoted lecture items ready for checking
+      results: [],          // Verified lecture items
+      dayCache: {},         // Map of `${email}|${date}` -> { status, allEvents, note }
+      activeFilter: "ALL",
+      isRunning: false,
+      isCancelled: false,
+    };
+
+    // =========================================================================
+    // Initialization
+    // =========================================================================
+    document.addEventListener("DOMContentLoaded", () => {
+      if (typeof lucide !== "undefined") lucide.createIcons();
+      initTimezoneSelector();
+      initDropZone();
+      document.getElementById("lecture-duration").addEventListener("input", syncDurationPresetStyles);
+      updateRunButtonState();
+    });
+
+    function initTimezoneSelector() {
+      const tzSelect = document.getElementById("timezone-select");
+      const localTz = Intl.DateTimeFormat().resolvedOptions().timeZone || "Asia/Kolkata";
+      const commonTzs = [
+        localTz,
+        "Asia/Kolkata",
+        "UTC",
+        "America/New_York",
+        "Europe/London",
+        "Asia/Dubai",
+        "Asia/Singapore"
+      ];
+      const uniqueTzs = [...new Set(commonTzs)];
+      tzSelect.innerHTML = uniqueTzs
+        .map(tz => `<option value="${tz}" ${tz === localTz ? "selected" : ""}>${tz}${tz === localTz ? " (Local)" : ""}</option>`)
+        .join("");
+    }
+
+    function initDropZone() {
+      const dropZone = document.getElementById("drop-zone");
+      const fileInput = document.getElementById("file-input");
+
+      dropZone.addEventListener("click", () => fileInput.click());
+      fileInput.addEventListener("change", (e) => {
+        if (e.target.files && e.target.files.length > 0) {
+          handleFileUpload(e.target.files[0]);
+          fileInput.value = "";
+        }
+      });
+
+      ["dragenter", "dragover"].forEach(evt => {
+        dropZone.addEventListener(evt, (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          dropZone.classList.add("border-emerald-500", "bg-emerald-50/40");
+        });
+      });
+
+      ["dragleave", "drop"].forEach(evt => {
+        dropZone.addEventListener(evt, (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          dropZone.classList.remove("border-emerald-500", "bg-emerald-50/40");
+        });
+      });
+
+      dropZone.addEventListener("drop", (e) => {
+        const files = e.dataTransfer && e.dataTransfer.files;
+        if (files && files.length > 0) handleFileUpload(files[0]);
+      });
+    }
+
+    // =========================================================================
+    // Toast Notifications
+    // =========================================================================
+    function showToast(message, type = "info") {
+      const container = document.getElementById("toast-container");
+      const colors = {
+        success: "bg-emerald-900 text-white border-emerald-700",
+        error: "bg-rose-900 text-white border-rose-700",
+        warning: "bg-amber-900 text-white border-amber-700",
+        info: "bg-navy-900 text-white border-slate-700"
+      };
+      const icons = {
+        success: "check-circle-2",
+        error: "alert-circle",
+        warning: "alert-triangle",
+        info: "info"
+      };
+
+      const toast = document.createElement("div");
+      toast.className = `pointer-events-auto flex items-center gap-2.5 px-4 py-3 rounded-xl border shadow-lg text-xs sm:text-sm font-medium transition-all duration-300 ${colors[type] || colors.info}`;
+      toast.innerHTML = `<i data-lucide="${icons[type] || icons.info}" class="w-4 h-4 shrink-0"></i><span>${escapeHtml(message)}</span>`;
+      container.appendChild(toast);
+      if (typeof lucide !== "undefined") lucide.createIcons();
+
+      setTimeout(() => {
+        toast.classList.add("translate-y-2", "opacity-0");
+        setTimeout(() => toast.remove(), 300);
+      }, 3800);
+    }
+
+    // =========================================================================
+    // Google OAuth 2.0 Authentication
+    // =========================================================================
+    function handleGoogleSignIn() {
+      if (typeof google === "undefined" || !google.accounts || !google.accounts.oauth2) {
+        showToast("Google Identity Services is still loading. Please try again in a second.", "error");
+        return;
+      }
+
+      try {
+        state.tokenClient = google.accounts.oauth2.initTokenClient({
+          client_id: GOOGLE_CLIENT_ID,
+          scope: CALENDAR_SCOPE,
+          callback: (tokenResponse) => {
+            if (tokenResponse && tokenResponse.access_token) {
+              state.accessToken = tokenResponse.access_token;
+              updateAuthUI(true);
+              updateRunButtonState();
+              showToast("Connected to Google Calendar API!", "success");
+            } else {
+              showToast("Google Sign-In failed or was cancelled.", "error");
+            }
+          },
+          error_callback: (err) => {
+            showToast(`Google Sign-In error: ${err.type || "Popup closed"}`, "error");
+          }
+        });
+        state.tokenClient.requestAccessToken({ prompt: "consent" });
+      } catch (err) {
+        showToast(`OAuth error: ${err.message}`, "error");
+      }
+    }
+
+    function handleGoogleSignOut() {
+      if (state.accessToken && typeof google !== "undefined" && google.accounts && google.accounts.oauth2) {
+        google.accounts.oauth2.revoke(state.accessToken, () => {});
+      }
+      state.accessToken = null;
+      updateAuthUI(false);
+      updateRunButtonState();
+      showToast("Signed out of Google Calendar.", "info");
+    }
+
+    function updateAuthUI(isConnected) {
+      const badge = document.getElementById("auth-status-badge");
+      const btnSignIn = document.getElementById("btn-google-signin");
+      const btnSignOut = document.getElementById("btn-google-signout");
+
+      if (isConnected) {
+        badge.className = "inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-500/20 text-emerald-300 border border-emerald-400/30";
+        badge.innerHTML = '<span class="w-2 h-2 rounded-full bg-emerald-400"></span><span>Connected</span>';
+        btnSignIn.classList.add("hidden");
+        btnSignOut.classList.remove("hidden");
+      } else {
+        badge.className = "hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-white/10 text-slate-200 border border-white/15";
+        badge.innerHTML = '<span class="w-2 h-2 rounded-full bg-slate-400"></span><span>Not Connected</span>';
+        btnSignIn.classList.remove("hidden");
+        btnSignOut.classList.add("hidden");
+      }
+      if (typeof lucide !== "undefined") lucide.createIcons();
+    }
+
+    // =========================================================================
+    // Duration & Buffer Presets
+    // =========================================================================
+    function setDurationPreset(mins) {
+      document.getElementById("lecture-duration").value = mins;
+      syncDurationPresetStyles();
+    }
+
+    function syncDurationPresetStyles() {
+      const current = parseInt(document.getElementById("lecture-duration").value, 10);
+      document.querySelectorAll(".dur-preset").forEach(btn => {
+        const val = parseInt(btn.getAttribute("data-val"), 10);
+        btn.className = val === current
+          ? "dur-preset px-2 py-1 rounded-md text-xs font-semibold bg-navy-900 text-white transition-colors"
+          : "dur-preset px-2 py-1 rounded-md text-xs font-medium bg-slate-100 hover:bg-slate-200 text-slate-700 transition-colors";
+      });
+    }
+
+    function setBufferPreset(mins) {
+      state.bufferMinutes = mins;
+      document.querySelectorAll(".buf-preset").forEach(btn => {
+        const val = parseInt(btn.getAttribute("data-val"), 10);
+        btn.className = val === mins
+          ? "buf-preset px-3 py-1.5 rounded-lg text-xs font-semibold bg-navy-900 text-white transition-colors"
+          : "buf-preset px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-100 hover:bg-slate-200 text-slate-700 transition-colors";
+      });
+    }
+
+    // =========================================================================
+    // Template Download (Exact 19-Column Google Form Schema)
+    // =========================================================================
+    function downloadFormTemplate() {
+      try {
+        const headers = [
+          "Timestamp",
+          "Email Address",
+          "Full Name",
+          "PGP ID (PGP41xxx/ABM22xxx)",
+          "PCom ID (XXX)",
+          "Company process (Interview/masterclass/workshop/PPT) for which lectures were missed",
+          "Date of the Process",
+          "Scheduled slot timing",
+          "Lecture 1 missed: Subject Name",
+          "Lecture 1 missed: Start Timing",
+          "Lecture 2 missed: Subject Name",
+          "Lecture 2 missed: Start Timing",
+          "Lecture 3 missed: Subject Name",
+          "Lecture 3 missed: Start Timing",
+          "Column 14",
+          "Lecture 4 missed: Subject Name",
+          "Lecture 4 missed: Start Timing",
+          "Lecture 5 missed: Start Timing",
+          "Lecture 5 missed: Subject Name"
+        ];
+
+        const rows = [
+          [
+            "11/13/2026 20:33:07", "pgp41102@iiml.ac.in", "Sayan Maity", "PGP41102", "433",
+            "Deloitte", "11/11/2026", "7:00:00 PM",
+            "LTL", "6:00:00 PM", "SCMCFP", "7:45:00 PM", "", "", "", "", "", "", ""
+          ],
+          [
+            "11/15/2026 16:40:52", "pgp41322@iiml.ac.in", "Priyanshu Fuloria", "PGP41322", "359",
+            "Navi placement process", "11/14/2026", "8:00:00 AM",
+            "SLSFG", "8:45:00 AM", "SDM", "2:30:00 PM", "MAAO", "4:15:00 PM", "", "SLSFG", "6:00:00 PM", "", ""
+          ]
+        ];
+
+        const ws = XLSX.utils.aoa_to_sheet([headers, ...rows]);
+        const wb = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(wb, ws, "Form Responses 1");
+        XLSX.writeFile(wb, "placement_attendance_form_template.xlsx");
+        showToast("Downloaded 19-column Google Form template.", "success");
+      } catch (err) {
+        showToast(`Failed to create template: ${err.message}`, "error");
+      }
+    }
+
+    // =========================================================================
+    // File Upload, Header Normalization & Smart Column Auto-Mapping
+    // =========================================================================
+    function normalizeHeader(str) {
+      return String(str || "").trim().toLowerCase().replace(/\s+/g, " ");
+    }
+
+    function handleFileUpload(file) {
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        try {
+          const data = new Uint8Array(e.target.result);
+          const workbook = XLSX.read(data, { type: "array", cellDates: false });
+          const firstSheetName = workbook.SheetNames[0];
+          const worksheet = workbook.Sheets[firstSheetName];
+          const rows = XLSX.utils.sheet_to_json(worksheet, { defval: "", raw: true });
+
+          if (!rows || rows.length === 0) {
+            showToast("The uploaded file appears to be empty.", "warning");
+            return;
+          }
+
+          // Collect all unique headers across rows
+          const headerSet = new Set();
+          rows.forEach(r => Object.keys(r).forEach(k => headerSet.add(k)));
+          const headers = Array.from(headerSet);
+
+          state.rawRows = rows;
+          state.headers = headers;
+          state.fileName = file.name;
+          state.results = [];
+          state.dayCache = {};
+
+          populateAllColumnMappings(headers);
+          rebuildLecturePreview();
+
+          document.getElementById("loaded-summary-wrapper").classList.remove("hidden");
+          document.getElementById("run-section").classList.remove("hidden");
+          document.getElementById("results-section").classList.add("hidden");
+          document.getElementById("progress-wrapper").classList.add("hidden");
+
+          updateRunButtonState();
+          showToast(`Loaded ${rows.length} form submissions from ${file.name}.`, "success");
+        } catch (err) {
+          showToast(`Could not parse file: ${err.message}`, "error");
+        }
+      };
+      reader.onerror = () => showToast("Error reading file.", "error");
+      reader.readAsArrayBuffer(file);
+    }
+
+    function findBestHeader(headers, predicate) {
+      return headers.find(h => predicate(normalizeHeader(h))) || "";
+    }
+
+    function buildSelectOptions(headers, selectedVal) {
+      const noneOpt = `<option value="">— Not Mapped —</option>`;
+      return noneOpt + headers
+        .map(h => `<option value="${escapeHtml(h)}" ${h === selectedVal ? "selected" : ""}>${escapeHtml(h.trim() || h)}</option>`)
+        .join("");
+    }
+
+    function populateAllColumnMappings(headers) {
+      // Core fields
+      const emailCol = findBestHeader(headers, h => h.includes("email"));
+      const nameCol = findBestHeader(headers, h => h.includes("full name") || h === "name");
+      const pgpCol = findBestHeader(headers, h => h.includes("pgp id") || h.includes("pgp41") || h.includes("abm"));
+      const pcomCol = findBestHeader(headers, h => h.includes("pcom"));
+      const processCol = findBestHeader(headers, h => h.includes("company process") || h.includes("process ("));
+      const dateCol = findBestHeader(headers, h => h.includes("date of the process") || (h.includes("date") && !h.includes("timestamp")));
+      const slotCol = findBestHeader(headers, h => h.includes("scheduled slot"));
+
+      document.getElementById("map-email").innerHTML = buildSelectOptions(headers, emailCol);
+      document.getElementById("map-name").innerHTML = buildSelectOptions(headers, nameCol);
+      document.getElementById("map-pgpid").innerHTML = buildSelectOptions(headers, pgpCol);
+      document.getElementById("map-pcomid").innerHTML = buildSelectOptions(headers, pcomCol);
+      document.getElementById("map-process").innerHTML = buildSelectOptions(headers, processCol);
+      document.getElementById("map-date").innerHTML = buildSelectOptions(headers, dateCol);
+      document.getElementById("map-slot").innerHTML = buildSelectOptions(headers, slotCol);
+
+      // Lecture 1..5 pairs (handles trailing spaces & Lecture 5 reversed order automatically)
+      const grid = document.getElementById("lecture-mapping-grid");
+      let gridHtml = "";
+      for (let n = 1; n <= 5; n++) {
+        const subjCol = findBestHeader(headers, h => h.includes(`lecture ${n}`) && h.includes("subject"));
+        const timeCol = findBestHeader(headers, h => h.includes(`lecture ${n}`) && (h.includes("start") || h.includes("timing") || h.includes("time")));
+
+        gridHtml += `
+          <div class="bg-white border border-slate-200 rounded-lg p-3 space-y-2">
+            <p class="text-xs font-semibold text-navy-900">Lecture ${n}</p>
+            <div>
+              <label for="map-lec-${n}-subj" class="block text-[11px] font-medium text-slate-600 mb-0.5">Subject Name</label>
+              <select id="map-lec-${n}-subj" onchange="rebuildLecturePreview()" class="w-full rounded-md border border-slate-300 bg-white px-2 py-1 text-xs text-slate-800">
+                ${buildSelectOptions(headers, subjCol)}
+              </select>
+            </div>
+            <div>
+              <label for="map-lec-${n}-time" class="block text-[11px] font-medium text-slate-600 mb-0.5">Start Timing</label>
+              <select id="map-lec-${n}-time" onchange="rebuildLecturePreview()" class="w-full rounded-md border border-slate-300 bg-white px-2 py-1 text-xs text-slate-800">
+                ${buildSelectOptions(headers, timeCol)}
+              </select>
+            </div>
+          </div>
+        `;
+      }
+      grid.innerHTML = gridHtml;
+    }
+
+    function toggleMappingOverride() {
+      const panel = document.getElementById("mapping-override-panel");
+      const chevron = document.getElementById("mapping-chevron");
+      panel.classList.toggle("hidden");
+      chevron.classList.toggle("rotate-180");
+    }
+
+    function getColumnMappings() {
+      const lectures = [];
+      for (let n = 1; n <= 5; n++) {
+        lectures.push({
+          num: n,
+          subjectCol: document.getElementById(`map-lec-${n}-subj`)?.value || "",
+          timeCol: document.getElementById(`map-lec-${n}-time`)?.value || ""
+        });
+      }
+      return {
+        emailCol: document.getElementById("map-email").value,
+        nameCol: document.getElementById("map-name").value,
+        pgpCol: document.getElementById("map-pgpid").value,
+        pcomCol: document.getElementById("map-pcomid").value,
+        processCol: document.getElementById("map-process").value,
+        dateCol: document.getElementById("map-date").value,
+        slotCol: document.getElementById("map-slot").value,
+        lectures
+      };
+    }
+
+    // Smart Unpivoting: Expand each submission row into 1..5 Lecture Verification items
+    function rebuildLecturePreview() {
+      const m = getColumnMappings();
+      const expanded = [];
+      const uniqueStudentDates = new Set();
+
+      state.rawRows.forEach((row, rowIdx) => {
+        const email = String(row[m.emailCol] || "").trim();
+        const fullName = String(row[m.nameCol] || "").trim();
+        const pgpId = String(row[m.pgpCol] || "").trim();
+        const pcomId = String(row[m.pcomCol] || "").trim();
+        const companyProcess = String(row[m.processCol] || "").trim();
+        const rawDate = row[m.dateCol];
+        const rawSlot = row[m.slotCol];
+
+        const parsedDate = parseDateParts(rawDate);
+        const formattedDate = parsedDate
+          ? `${parsedDate.year}-${String(parsedDate.month).padStart(2, "0")}-${String(parsedDate.day).padStart(2, "0")}`
+          : String(rawDate || "").trim();
+
+        const formattedSlot = formatTimeDisplay(rawSlot);
+
+        m.lectures.forEach(lec => {
+          const rawSubj = lec.subjectCol ? row[lec.subjectCol] : "";
+          const rawTime = lec.timeCol ? row[lec.timeCol] : "";
+          const subject = String(rawSubj ?? "").trim();
+          const hasTime = rawTime !== "" && rawTime !== null && rawTime !== undefined && String(rawTime).trim() !== "";
+
+          if (subject || hasTime) {
+            if (email && parsedDate) {
+              uniqueStudentDates.add(`${email.toLowerCase()}|${formattedDate}`);
+            }
+            expanded.push({
+              submissionIndex: rowIdx,
+              email,
+              fullName,
+              pgpId,
+              pcomId,
+              companyProcess,
+              rawDate,
+              parsedDate,
+              formattedDate,
+              formattedSlot,
+              lectureNum: lec.num,
+              subject: subject || "(No Subject)",
+              rawStartTime: rawTime
+            });
+          }
+        });
+      });
+
+      state.lectureItems = expanded;
+
+      document.getElementById("loaded-file-info").textContent =
+        `${state.fileName} — ${state.rawRows.length} submission${state.rawRows.length === 1 ? "" : "s"} expanded into ${expanded.length} missed lecture${expanded.length === 1 ? "" : "s"}`;
+      document.getElementById("batch-info-text").textContent =
+        `${expanded.length} lectures (${uniqueStudentDates.size} unique API calls)`;
+
+      updateRunButtonState();
+    }
+
+    function clearLoadedData() {
+      state.rawRows = [];
+      state.headers = [];
+      state.lectureItems = [];
+      state.results = [];
+      state.dayCache = {};
+      state.fileName = "";
+      document.getElementById("loaded-summary-wrapper").classList.add("hidden");
+      document.getElementById("run-section").classList.add("hidden");
+      document.getElementById("results-section").classList.add("hidden");
+      document.getElementById("progress-wrapper").classList.add("hidden");
+      updateRunButtonState();
+      showToast("Cleared uploaded file.", "info");
+    }
+
+    function updateRunButtonState() {
+      const btnRun = document.getElementById("btn-run-check");
+      const subtitle = document.getElementById("run-subtitle");
+      if (!btnRun || !subtitle) return;
+
+      const hasItems = state.lectureItems.length > 0;
+      const isAuthed = Boolean(state.accessToken);
+      btnRun.disabled = !(hasItems && isAuthed && !state.isRunning);
+
+      if (!isAuthed) {
+        subtitle.textContent = "Sign in with Google in the top bar to enable calendar verification.";
+      } else if (!hasItems) {
+        subtitle.textContent = "Upload a Google Form response file with missed lectures to begin.";
+      } else {
+        subtitle.textContent = `Ready to verify ${state.lectureItems.length} missed lectures across ${state.rawRows.length} form submissions.`;
+      }
+    }
+
+    // =========================================================================
+    // Robust Date & Time Parsing (MM/DD/YYYY, DD/MM/YYYY, Excel Serials, AM/PM)
+    // =========================================================================
+    function parseDateParts(val) {
+      if (val === null || val === undefined || val === "") return null;
+
+      // Excel serial date (e.g. 46337)
+      if (typeof val === "number" && val > 20000) {
+        const parsed = XLSX.SSF.parse_date_code(val);
+        if (parsed && parsed.y && parsed.m && parsed.d) {
+          return { year: parsed.y, month: parsed.m, day: parsed.d };
+        }
+      }
+
+      if (val instanceof Date && !isNaN(val.getTime())) {
+        return { year: val.getFullYear(), month: val.getMonth() + 1, day: val.getDate() };
+      }
+
+      const str = String(val).trim();
+      // YYYY-MM-DD or YYYY/MM/DD
+      let m = str.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/);
+      if (m) {
+        return { year: parseInt(m[1], 10), month: parseInt(m[2], 10), day: parseInt(m[3], 10) };
+      }
+
+      // Google Forms default: MM/DD/YYYY (fallback to DD/MM/YYYY if first number > 12)
+      m = str.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})/);
+      if (m) {
+        const first = parseInt(m[1], 10);
+        const second = parseInt(m[2], 10);
+        const year = parseInt(m[3], 10);
+        if (first > 12) {
+          return { year, month: second, day: first };
+        }
+        return { year, month: first, day: second };
+      }
+
+      const fallback = new Date(str);
+      if (!isNaN(fallback.getTime())) {
+        return { year: fallback.getFullYear(), month: fallback.getMonth() + 1, day: fallback.getDate() };
+      }
+      return null;
+    }
+
+    function parseTimeParts(val) {
+      if (val === null || val === undefined || val === "") return null;
+
+      // Excel fractional day (0.75 = 6:00 PM) or datetime serial
+      if (typeof val === "number") {
+        const frac = val >= 1 ? val - Math.floor(val) : val;
+        const totalSeconds = Math.round(frac * 86400);
+        const hour = Math.floor(totalSeconds / 3600) % 24;
+        const minute = Math.floor((totalSeconds % 3600) / 60);
+        const second = totalSeconds % 60;
+        return { hour, minute, second };
+      }
+
+      if (val instanceof Date && !isNaN(val.getTime())) {
+        return { hour: val.getHours(), minute: val.getMinutes(), second: val.getSeconds() };
+      }
+
+      const str = String(val).trim().toUpperCase();
+      // Matches "7:00:00 PM", "8:45 AM", "18:00", "6:00 PM"
+      const m = str.match(/^(\d{1,2})(?::(\d{2}))?(?::(\d{2}))?\s*(AM|PM)?$/);
+      if (m) {
+        let hour = parseInt(m[1], 10);
+        const minute = m[2] ? parseInt(m[2], 10) : 0;
+        const second = m[3] ? parseInt(m[3], 10) : 0;
+        const meridiem = m[4];
+
+        if (meridiem === "PM" && hour < 12) hour += 12;
+        if (meridiem === "AM" && hour === 12) hour = 0;
+
+        if (hour >= 0 && hour <= 23 && minute >= 0 && minute <= 59) {
+          return { hour, minute, second };
+        }
+      }
+      return null;
+    }
+
+    function formatTimeDisplay(val) {
+      const t = parseTimeParts(val);
+      if (!t) return String(val || "").trim();
+      const ampm = t.hour >= 12 ? "PM" : "AM";
+      const h12 = t.hour % 12 || 12;
+      return `${h12}:${String(t.minute).padStart(2, "0")} ${ampm}`;
+    }
+
+    function formatIsoToClock(isoStr, timeZone) {
+      try {
+        return new Intl.DateTimeFormat("en-US", {
+          timeZone,
+          hour: "numeric",
+          minute: "2-digit",
+          hour12: true
+        }).format(new Date(isoStr));
+      } catch {
+        return isoStr;
+      }
+    }
+
+    function zonedTimeToDate(year, month, day, hour, minute, second, timeZone) {
+      const utcDate = new Date(Date.UTC(year, month - 1, day, hour, minute, second));
+      try {
+        const formatter = new Intl.DateTimeFormat("en-US", {
+          timeZone,
+          year: "numeric",
+          month: "2-digit",
+          day: "2-digit",
+          hour: "2-digit",
+          minute: "2-digit",
+          second: "2-digit",
+          hour12: false
+        });
+        const parts = {};
+        for (const p of formatter.formatToParts(utcDate)) {
+          if (p.type !== "literal") parts[p.type] = parseInt(p.value, 10);
+        }
+        const tzHour = parts.hour === 24 ? 0 : parts.hour;
+        const asUtc = Date.UTC(parts.year, parts.month - 1, parts.day, tzHour, parts.minute, parts.second);
+        const offsetMs = asUtc - utcDate.getTime();
+        return new Date(utcDate.getTime() - offsetMs);
+      } catch {
+        return new Date(year, month - 1, day, hour, minute, second);
+      }
+    }
+
+    // =========================================================================
+    // Optimized Google Calendar API Engine (1 Call per Unique Student + Date)
+    // =========================================================================
+    async function runAttendanceCheck() {
+      if (state.lectureItems.length === 0) {
+        showToast("No missed lectures found to verify.", "warning");
+        return;
+      }
+      if (!state.accessToken) {
+        showToast("Please sign in with Google in the top bar first.", "warning");
+        return;
+      }
+
+      const durationMins = Math.max(15, parseInt(document.getElementById("lecture-duration").value, 10) || 90);
+      const bufferMins = state.bufferMinutes || 0;
+      const timeZone = document.getElementById("timezone-select").value || "Asia/Kolkata";
+      const ignoreAllDay = document.getElementById("opt-ignore-allday").checked;
+      const ignoreDeclined = document.getElementById("opt-ignore-declined").checked;
+
+      state.isRunning = true;
+      state.isCancelled = false;
+      state.results = [];
+      state.dayCache = {};
+
+      const btnStop = document.getElementById("btn-stop-check");
+      const progressWrapper = document.getElementById("progress-wrapper");
+      const progressBar = document.getElementById("progress-bar");
+      const progressText = document.getElementById("progress-text");
+      const progressPercent = document.getElementById("progress-percent");
+
+      updateRunButtonState();
+      btnStop.classList.remove("hidden");
+      progressWrapper.classList.remove("hidden");
+      document.getElementById("results-section").classList.remove("hidden");
+
+      // Group unique (studentEmail, processDate) keys for 1-call-per-day batching
+      const uniqueBatches = new Map();
+      state.lectureItems.forEach(item => {
+        if (item.email && item.parsedDate) {
+          const key = `${item.email.toLowerCase()}|${item.formattedDate}`;
+          if (!uniqueBatches.has(key)) {
+            uniqueBatches.set(key, {
+              key,
+              email: item.email,
+              parsedDate: item.parsedDate,
+              formattedDate: item.formattedDate
+            });
+          }
+        }
+      });
+
+      const batchList = Array.from(uniqueBatches.values());
+      const totalBatches = batchList.length;
+
+      // Step A: Fetch full-day calendar events once per unique (studentEmail, date)
+      for (let i = 0; i < totalBatches; i++) {
+        if (state.isCancelled) {
+          showToast(`Stopped after ${i} of ${totalBatches} student-date lookups.`, "warning");
+          break;
+        }
+
+        const batch = batchList[i];
+        progressText.textContent = `Fetching calendar ${i + 1} of ${totalBatches}: ${batch.email} (${batch.formattedDate})...`;
+        const pct = Math.round(((i + 1) / Math.max(1, totalBatches)) * 100);
+        progressBar.style.width = `${pct}%`;
+        progressPercent.textContent = `${pct}%`;
+
+        const dayStart = zonedTimeToDate(batch.parsedDate.year, batch.parsedDate.month, batch.parsedDate.day, 0, 0, 0, timeZone);
+        const dayEnd = zonedTimeToDate(batch.parsedDate.year, batch.parsedDate.month, batch.parsedDate.day, 23, 59, 59, timeZone);
+
+        state.dayCache[batch.key] = await fetchDayEventsFromGoogle(
+          batch.email,
+          dayStart.toISOString(),
+          dayEnd.toISOString(),
+          timeZone,
+          ignoreAllDay,
+          ignoreDeclined
+        );
+
+        if (i < totalBatches - 1 && !state.isCancelled) {
+          await sleep(120); // Rate-limit safety delay
+        }
+      }
+
+      // Step B: Locally match every missed lecture against its student-date events
+      state.results = state.lectureItems.map(item => {
+        const startParts = parseTimeParts(item.rawStartTime);
+
+        if (!item.email || !item.parsedDate || !startParts) {
+          return {
+            ...item,
+            windowLabel: startParts ? formatTimeDisplay(item.rawStartTime) : "Invalid Time",
+            category: "ERROR",
+            statusLabel: "Invalid Row Data",
+            matchedEvents: [],
+            otherDayEvents: [],
+            note: "Missing or invalid email, process date, or lecture start timing."
+          };
+        }
+
+        const lecStart = zonedTimeToDate(
+          item.parsedDate.year, item.parsedDate.month, item.parsedDate.day,
+          startParts.hour, startParts.minute, startParts.second, timeZone
+        );
+        const lecEnd = new Date(lecStart.getTime() + durationMins * 60000);
+        const searchStart = new Date(lecStart.getTime() - bufferMins * 60000);
+        const searchEnd = new Date(lecEnd.getTime() + bufferMins * 60000);
+
+        const windowLabel = `${formatIsoToClock(lecStart.toISOString(), timeZone)} – ${formatIsoToClock(lecEnd.toISOString(), timeZone)}`;
+        const key = `${item.email.toLowerCase()}|${item.formattedDate}`;
+        const cached = state.dayCache[key];
+
+        if (!cached) {
+          return {
+            ...item,
+            windowLabel,
+            category: "ERROR",
+            statusLabel: "Skipped / Stopped",
+            matchedEvents: [],
+            otherDayEvents: [],
+            note: "Verification was stopped before this student's calendar was fetched."
+          };
+        }
+
+        if (cached.status === "DENIED") {
+          return {
+            ...item,
+            windowLabel,
+            category: "DENIED",
+            statusLabel: "Access Denied",
+            matchedEvents: [],
+            otherDayEvents: [],
+            note: cached.note
+          };
+        }
+
+        if (cached.status === "ERROR") {
+          return {
+            ...item,
+            windowLabel,
+            category: "ERROR",
+            statusLabel: cached.statusLabel || "API Error",
+            matchedEvents: [],
+            otherDayEvents: [],
+            note: cached.note
+          };
+        }
+
+        // Overlap check: eventStart < searchEnd && eventEnd > searchStart
+        const matchedEvents = [];
+        const otherDayEvents = [];
+
+        cached.allEvents.forEach(ev => {
+          if (ev.startMs < searchEnd.getTime() && ev.endMs > searchStart.getTime()) {
+            matchedEvents.push(ev);
+          } else {
+            otherDayEvents.push(ev);
+          }
+        });
+
+        if (matchedEvents.length > 0) {
+          return {
+            ...item,
+            windowLabel,
+            category: "MATCH",
+            statusLabel: `Match Found (${matchedEvents.length})`,
+            matchedEvents,
+            otherDayEvents,
+            note: ""
+          };
+        }
+
+        return {
+          ...item,
+          windowLabel,
+          category: "NONE",
+          statusLabel: "No Event Found",
+          matchedEvents: [],
+          otherDayEvents,
+          note: "No overlapping calendar event during this lecture window."
+        };
+      });
+
+      state.isRunning = false;
+      updateRunButtonState();
+      btnStop.classList.add("hidden");
+      updateKPIs();
+      renderResultsTable();
+
+      if (!state.isCancelled) {
+        progressText.textContent = `Completed ${totalBatches} calendar lookups — verified ${state.results.length} missed lectures.`;
+        showToast("Attendance cross-check complete!", "success");
+      }
+    }
+
+    function stopAttendanceCheck() {
+      if (state.isRunning) state.isCancelled = true;
+    }
+
+    async function fetchDayEventsFromGoogle(email, timeMinIso, timeMaxIso, timeZone, ignoreAllDay, ignoreDeclined) {
+      const url = `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(email)}/events?timeMin=${encodeURIComponent(timeMinIso)}&timeMax=${encodeURIComponent(timeMaxIso)}&singleEvents=true&orderBy=startTime`;
+
+      try {
+        const res = await fetch(url, {
+          headers: { Authorization: `Bearer ${state.accessToken}` }
+        });
+
+        if (res.status === 401) {
+          state.isCancelled = true;
+          state.accessToken = null;
+          updateAuthUI(false);
+          updateRunButtonState();
+          showToast("Google OAuth session expired. Please sign in again.", "error");
+          return { status: "ERROR", statusLabel: "Auth Expired", allEvents: [], note: "OAuth token expired." };
+        }
+
+        if (res.status === 403 || res.status === 404) {
+          return {
+            status: "DENIED",
+            allEvents: [],
+            note: "Calendar is private or email is outside your Google Workspace domain."
+          };
+        }
+
+        if (!res.ok) {
+          return {
+            status: "ERROR",
+            statusLabel: `API Error (${res.status})`,
+            allEvents: [],
+            note: res.statusText || "Unexpected Google Calendar API error."
+          };
+        }
+
+        const data = await res.json();
+        let items = Array.isArray(data.items) ? data.items : [];
+
+        if (ignoreAllDay) {
+          items = items.filter(ev => ev.start && ev.start.dateTime);
+        }
+
+        if (ignoreDeclined) {
+          items = items.filter(ev => {
+            if (!Array.isArray(ev.attendees)) return true;
+            const att = ev.attendees.find(a => a.email && a.email.toLowerCase() === email.toLowerCase());
+            return !att || att.responseStatus !== "declined";
+          });
+        }
+
+        const parsedEvents = items.map(ev => {
+          const isAllDay = !(ev.start && ev.start.dateTime);
+          const startIso = isAllDay ? `${ev.start.date}T00:00:00` : ev.start.dateTime;
+          const endIso = isAllDay ? `${ev.end.date}T23:59:59` : ev.end.dateTime;
+          const startMs = new Date(startIso).getTime();
+          const endMs = new Date(endIso).getTime();
+
+          const timeRange = isAllDay
+            ? "All Day"
+            : `${formatIsoToClock(startIso, timeZone)} – ${formatIsoToClock(endIso, timeZone)}`;
+
+          const organizer = (ev.organizer && ev.organizer.email) || (ev.creator && ev.creator.email) || "Hidden / Unknown";
+          let rsvp = "N/A";
+          if (Array.isArray(ev.attendees)) {
+            const att = ev.attendees.find(a => a.email && a.email.toLowerCase() === email.toLowerCase());
+            if (att && att.responseStatus) rsvp = formatRsvp(att.responseStatus);
+          }
+
+          return {
+            title: ev.summary || "Busy (Private Details)",
+            timeRange,
+            organizer,
+            rsvp,
+            startMs,
+            endMs
+          };
+        });
+
+        return { status: "OK", allEvents: parsedEvents, note: "" };
+      } catch (err) {
+        return { status: "ERROR", statusLabel: "Network Error", allEvents: [], note: err.message };
+      }
+    }
+
+    // =========================================================================
+    // Dashboard KPIs, Filtering & Table Rendering
+    // =========================================================================
+    function updateKPIs() {
+      const total = state.results.length;
+      const match = state.results.filter(r => r.category === "MATCH").length;
+      const none = state.results.filter(r => r.category === "NONE").length;
+      const denied = state.results.filter(r => r.category === "DENIED").length;
+      const error = state.results.filter(r => r.category === "ERROR").length;
+
+      document.getElementById("kpi-total").textContent = total;
+      document.getElementById("kpi-submissions-sub").textContent = `${state.rawRows.length} Form Submission${state.rawRows.length === 1 ? "" : "s"}`;
+      document.getElementById("kpi-match").textContent = match;
+      document.getElementById("kpi-none").textContent = none;
+      document.getElementById("kpi-denied").textContent = denied;
+      document.getElementById("kpi-error").textContent = error;
+    }
+
+    function setFilter(filterKey) {
+      state.activeFilter = filterKey;
+      document.querySelectorAll(".filter-tab").forEach(btn => {
+        const isActive = btn.getAttribute("data-filter") === filterKey;
+        btn.className = isActive
+          ? "filter-tab px-3 py-1.5 rounded-lg text-xs font-semibold bg-navy-900 text-white transition-colors"
+          : "filter-tab px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-100 text-slate-600 hover:bg-slate-200 transition-colors";
+      });
+      renderResultsTable();
+    }
+
+    function renderResultsTable() {
+      const tbody = document.getElementById("results-tbody");
+      const query = (document.getElementById("search-input").value || "").trim().toLowerCase();
+
+      const filtered = state.results.filter(r => {
+        if (state.activeFilter !== "ALL" && r.category !== state.activeFilter) return false;
+        if (!query) return true;
+
+        const haystack = [
+          r.fullName,
+          r.pgpId,
+          r.pcomId,
+          r.email,
+          r.companyProcess,
+          r.formattedDate,
+          r.subject,
+          r.statusLabel,
+          ...r.matchedEvents.map(ev => `${ev.title} ${ev.organizer}`),
+          ...r.otherDayEvents.map(ev => ev.title)
+        ].join(" ").toLowerCase();
+
+        return haystack.includes(query);
+      });
+
+      if (filtered.length === 0) {
+        tbody.innerHTML = `
+          <tr>
+            <td colspan="5" class="py-10 text-center text-sm text-slate-400">
+              No matching records found for the current filter.
+            </td>
+          </tr>`;
+        return;
+      }
+
+      tbody.innerHTML = filtered.map(r => {
+        const badgeHtml = getStatusBadgeHtml(r.category, r.statusLabel);
+
+        let detailsHtml = "";
+        if (r.matchedEvents.length > 0) {
+          detailsHtml = `<div class="space-y-2">` + r.matchedEvents.map(ev => `
+            <div class="p-2.5 rounded-lg bg-emerald-50/50 border border-emerald-200/80">
+              <div class="font-semibold text-navy-900 text-xs sm:text-sm">${escapeHtml(ev.title)}</div>
+              <div class="text-xs text-slate-600 mt-0.5 flex flex-wrap gap-x-3 gap-y-0.5">
+                <span><strong>Time:</strong> ${escapeHtml(ev.timeRange)}</span>
+                <span><strong>Organizer:</strong> ${escapeHtml(ev.organizer)}</span>
+                <span><strong>RSVP:</strong> ${escapeHtml(ev.rsvp)}</span>
+              </div>
+            </div>
+          `).join("") + `</div>`;
+        } else {
+          detailsHtml = `<p class="text-xs text-slate-500 italic">${escapeHtml(r.note || "No overlapping event.")}</p>`;
+          if (r.otherDayEvents && r.otherDayEvents.length > 0) {
+            const otherSummary = r.otherDayEvents
+              .map(ev => `${ev.title} (${ev.timeRange})`)
+              .join(" • ");
+            detailsHtml += `
+              <div class="mt-2 p-2 rounded-lg bg-slate-50 border border-slate-200/80 text-[11px] text-slate-600">
+                <span class="font-semibold text-slate-700">Other events on ${escapeHtml(r.formattedDate)}:</span>
+                ${escapeHtml(otherSummary)}
+              </div>`;
+          }
+        }
+
+        return `
+          <tr class="hover:bg-slate-50/70 transition-colors align-top">
+            <td class="py-3.5 px-4 min-w-[200px]">
+              <div class="font-semibold text-navy-900 text-sm">${escapeHtml(r.fullName || "—")}</div>
+              <div class="flex flex-wrap items-center gap-1.5 mt-1">
+                ${r.pgpId ? `<span class="px-1.5 py-0.5 rounded bg-slate-100 border border-slate-200 text-[11px] font-medium text-slate-700">${escapeHtml(r.pgpId)}</span>` : ""}
+                ${r.pcomId ? `<span class="px-1.5 py-0.5 rounded bg-navy-900/5 border border-navy-900/10 text-[11px] font-medium text-navy-800">PCom: ${escapeHtml(r.pcomId)}</span>` : ""}
+              </div>
+              <div class="text-xs text-slate-500 mt-1 break-all">${escapeHtml(r.email)}</div>
+            </td>
+            <td class="py-3.5 px-4 min-w-[180px]">
+              <div class="font-medium text-navy-900 text-xs sm:text-sm">${escapeHtml(r.companyProcess || "—")}</div>
+              <div class="text-xs text-slate-600 mt-1">${escapeHtml(r.formattedDate)}</div>
+              ${r.formattedSlot ? `<div class="text-[11px] text-slate-500 mt-0.5">Slot: ${escapeHtml(r.formattedSlot)}</div>` : ""}
+            </td>
+            <td class="py-3.5 px-4 whitespace-nowrap">
+              <span class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold bg-slate-100 text-slate-700 border border-slate-200">Lecture ${r.lectureNum}</span>
+              <div class="font-semibold text-navy-900 text-xs sm:text-sm mt-1">${escapeHtml(r.subject)}</div>
+              <div class="text-xs text-slate-500 mt-0.5">${escapeHtml(r.windowLabel)}</div>
+            </td>
+            <td class="py-3.5 px-4 whitespace-nowrap">${badgeHtml}</td>
+            <td class="py-3.5 px-4 min-w-[270px]">${detailsHtml}</td>
+          </tr>
+        `;
+      }).join("");
+    }
+
+    function getStatusBadgeHtml(category, label) {
+      const styles = {
+        MATCH: "bg-emerald-50 text-emerald-700 border-emerald-200",
+        NONE: "bg-slate-100 text-slate-700 border-slate-200",
+        DENIED: "bg-amber-50 text-amber-700 border-amber-200",
+        ERROR: "bg-rose-50 text-rose-700 border-rose-200"
+      };
+      return `<span class="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold border ${styles[category] || styles.NONE}">${escapeHtml(label)}</span>`;
+    }
+
+    // =========================================================================
+    // Dual Excel Export: Detailed (1 Row/Lecture) & Form Summary (1 Row/Submission)
+    // =========================================================================
+    function exportDetailedExcel() {
+      if (state.results.length === 0) {
+        showToast("No verification results to export.", "warning");
+        return;
+      }
+
+      try {
+        const rows = state.results.map(r => ({
+          "Full Name": r.fullName,
+          "PGP ID": r.pgpId,
+          "PCom ID": r.pcomId,
+          "Email Address": r.email,
+          "Company Process": r.companyProcess,
+          "Date of Process": r.formattedDate,
+          "Scheduled Slot Timing": r.formattedSlot,
+          "Lecture #": `Lecture ${r.lectureNum}`,
+          "Subject Name": r.subject,
+          "Lecture Time Window": r.windowLabel,
+          "Verification Status": r.statusLabel,
+          "Matched Event Title(s)": r.matchedEvents.map(ev => ev.title).join(" | "),
+          "Matched Event Time(s)": r.matchedEvents.map(ev => ev.timeRange).join(" | "),
+          "Organizer(s)": r.matchedEvents.map(ev => ev.organizer).join(" | "),
+          "RSVP Status": r.matchedEvents.map(ev => ev.rsvp).join(" | "),
+          "Other Same-Day Events": r.otherDayEvents.map(ev => `${ev.title} (${ev.timeRange})`).join(" | ") || r.note
+        }));
+
+        const ws = XLSX.utils.json_to_sheet(rows);
+        const wb = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(wb, ws, "Detailed_Lecture_Audit");
+
+        const baseName = (state.fileName || "attendance").replace(/\.[^/.]+$/, "");
+        XLSX.writeFile(wb, `${baseName}_detailed_audit.xlsx`);
+        showToast(`Exported ${rows.length} lecture rows to Excel.`, "success");
+      } catch (err) {
+        showToast(`Detailed export failed: ${err.message}`, "error");
+      }
+    }
+
+    function exportFormSummaryExcel() {
+      if (state.results.length === 0) {
+        showToast("No verification results to export.", "warning");
+        return;
+      }
+
+      try {
+        const m = getColumnMappings();
+        const summaryRows = state.rawRows.map((origRow, idx) => {
+          const rowLectures = state.results.filter(r => r.submissionIndex === idx);
+          const matchedCount = rowLectures.filter(r => r.category === "MATCH").length;
+          const totalCount = rowLectures.length;
+
+          let overallStatus = "No Missed Lectures";
+          if (totalCount > 0) {
+            if (matchedCount === totalCount) overallStatus = "All Matched";
+            else if (matchedCount > 0) overallStatus = `Partial Match (${matchedCount}/${totalCount})`;
+            else if (rowLectures.some(r => r.category === "DENIED")) overallStatus = "Access Denied";
+            else overallStatus = "No Match Found";
+          }
+
+          const lecResults = {};
+          for (let n = 1; n <= 5; n++) {
+            const lec = rowLectures.find(r => r.lectureNum === n);
+            if (!lec) {
+              lecResults[`Lecture ${n} Result`] = "";
+            } else if (lec.matchedEvents.length > 0) {
+              lecResults[`Lecture ${n} Result`] = `MATCH: ${lec.matchedEvents.map(ev => `${ev.title} (${ev.timeRange})`).join("; ")}`;
+            } else {
+              lecResults[`Lecture ${n} Result`] = lec.statusLabel;
+            }
+          }
+
+          const email = String(origRow[m.emailCol] || "").trim().toLowerCase();
+          const parsedDate = parseDateParts(origRow[m.dateCol]);
+          const formattedDate = parsedDate
+            ? `${parsedDate.year}-${String(parsedDate.month).padStart(2, "0")}-${String(parsedDate.day).padStart(2, "0")}`
+            : "";
+          const cachedDay = state.dayCache[`${email}|${formattedDate}`];
+          const allDayEventsText = cachedDay && cachedDay.allEvents.length > 0
+            ? cachedDay.allEvents.map(ev => `${ev.title} (${ev.timeRange})`).join(" | ")
+            : (cachedDay ? cachedDay.note : "");
+
+          return {
+            ...origRow,
+            "Overall Verification Status": overallStatus,
+            "Matched Lectures Count": `${matchedCount}/${totalCount}`,
+            ...lecResults,
+            "All Calendar Events on Date": allDayEventsText
+          };
+        });
+
+        const ws = XLSX.utils.json_to_sheet(summaryRows);
+        const wb = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(wb, ws, "Form_Summary_Audit");
+
+        const baseName = (state.fileName || "attendance").replace(/\.[^/.]+$/, "");
+        XLSX.writeFile(wb, `${baseName}_form_summary.xlsx`);
+        showToast(`Exported ${summaryRows.length} form submissions to Excel.`, "success");
+      } catch (err) {
+        showToast(`Summary export failed: ${err.message}`, "error");
+      }
+    }
+
+    // =========================================================================
+    // Utilities
+    // =========================================================================
+    function formatRsvp(status) {
+      const map = {
+        accepted: "Accepted",
+        declined: "Declined",
+        tentative: "Maybe",
+        needsAction: "No Response"
+      };
+      return map[status] || status;
+    }
+
+    function sleep(ms) {
+      return new Promise(resolve => setTimeout(resolve, ms));
+    }
+
+    function escapeHtml(str) {
+      return String(str ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+    }
+  </script>
+</body>
+</html>
